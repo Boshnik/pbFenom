@@ -12,9 +12,10 @@ use pbFenom\Error\CompileException;
  *   `{$a >= 5 ? "yes" : "no"}` compiled to `$a >= (5 ? "yes" : "no")`.
  * - A ternary took only the last comparison operand with it: `{$a + 1 == 2 ? … }` compiled
  *   to `$a + (1 == 2 ? … )` and failed with "Unsupported operand types: int + string".
- *   The ternary now tests everything since the last `&&`, `||`, `and`, `or`, `xor`,
- *   assignment or `??` group: comparison, arithmetic and bitwise operators rank above it,
- *   as in PHP, while a logical operator still ends the condition (Fenom's rule).
+ *   The ternary now tests everything since the last `and`, `or`, `xor` or assignment, or
+ *   the whole `??` group: arithmetic, comparison, bitwise operators, `&&` and `||` rank
+ *   above it, as in PHP. A check operator without branches (`$b?`, `$b!`) still tests the
+ *   operand after the last `&&` or `||`: `{if $a && $b!}` is `$a && isset($b)`.
  * - `{"a" ~= "b"}` compiled to `'a' .= 'b'`, a PHP ParseError written to the cache.
  * - `{++$a}` / `{--$a}` under FORCE_VERIFY parsed the variable before the operator and
  *   always failed with "Unexpected token '++'".
@@ -155,24 +156,40 @@ class ExprOperatorsTest extends TestCase
             'elvis arith value'    => ['{$a - 1 ?: "z"}', ['a' => 5], '4'],
             'isset-elvis arith'    => ['{$a - 1 !: "z"}', ['a' => 1], '0'],
             'test postfix arith'   => ['{if $a - 1?}set{else}empty{/if}', ['a' => 1], 'empty'],
-            // &&, ||, and, or, xor end the condition (Fenom's rule)
-            'and then cond'        => ['{$a && $b == 1 ? "y" : "n"}', ['a' => 1, 'b' => 1], '1'],
-            'and then cond, a=0'   => ['{$a && $b == 1 ? "y" : "n"}', ['a' => 0, 'b' => 1], ''],
-            'and then cond, b=2'   => ['{$a && $b == 1 ? "y" : "n"}', ['a' => 1, 'b' => 2], '1'],
-            'cond then and'        => ['{$a == 1 && $b ? "y" : "n"}', ['a' => 1, 'b' => 0], '1'],
-            'or then arith cond'   => ['{$x || $a + 1 == 2 ? "y" : "n"}', ['x' => 0, 'a' => 1], '1'],
-            'not then cond'        => ['{!$x && $b + 1 == 4 ? "y" : "n"}', ['x' => 0, 'b' => 3], '1'],
-            'cond before and'      => ['{$a + 1 == 2 && $b ? "y" : "n"}', ['a' => 1, 'b' => 1], '1'],
+            // && and || rank above a ternary too, as in PHP
+            'and then cond'        => ['{$a && $b == 1 ? "y" : "n"}', ['a' => 1, 'b' => 1], 'y'],
+            'and then cond, a=0'   => ['{$a && $b == 1 ? "y" : "n"}', ['a' => 0, 'b' => 1], 'n'],
+            'and then cond, b=2'   => ['{$a && $b == 1 ? "y" : "n"}', ['a' => 1, 'b' => 2], 'n'],
+            'and of variables'     => ['{$a && $b ? "y" : "n"}', ['a' => 1, 'b' => 0], 'n'],
+            'and of variables, y'  => ['{$a && $b ? "y" : "n"}', ['a' => 1, 'b' => 2], 'y'],
+            'cond then and'        => ['{$a == 1 && $b ? "y" : "n"}', ['a' => 1, 'b' => 0], 'n'],
+            'cond or var'          => ['{$a > 1 || $b ? "y" : "n"}', ['a' => 0, 'b' => 1], 'y'],
+            'cond or var, n'       => ['{$a > 1 || $b ? "y" : "n"}', ['a' => 0, 'b' => 0], 'n'],
+            'or then arith cond'   => ['{$x || $a + 1 == 2 ? "y" : "n"}', ['x' => 0, 'a' => 1], 'y'],
+            'or then arith, x=1'   => ['{$x || $a + 1 == 2 ? "y" : "n"}', ['x' => 1, 'a' => 5], 'y'],
+            'or and'               => ['{$a || $b && $c ? "y" : "n"}', ['a' => 1, 'b' => 0, 'c' => 0], 'y'],
+            'not then cond'        => ['{!$x && $b + 1 == 4 ? "y" : "n"}', ['x' => 0, 'b' => 3], 'y'],
+            'not then cond, x=1'   => ['{!$x && $b + 1 == 4 ? "y" : "n"}', ['x' => 1, 'b' => 3], 'n'],
+            'cond before and'      => ['{$a + 1 == 2 && $b ? "y" : "n"}', ['a' => 1, 'b' => 1], 'y'],
+            'elvis and'            => ['{$a && $b ?: "z"}', ['a' => 1, 'b' => 0], 'z'],
+            'elvis and, true'      => ['{$a && $b ?: "z"}', ['a' => 1, 'b' => 1], '1'],
+            'isset-elvis or'       => ['{$a || $b !: "z"}', ['a' => 0, 'b' => 0], ''],
+            'isset-ternary and'    => ['{$a && $b ! "y" : "n"}', ['a' => 0, 'b' => 0], 'y'],
+            // and, or, xor rank below a ternary and end the condition, as in PHP
             'and in parentheses'   => ['{($a && $b == 1) ? "y" : "n"}', ['a' => 0, 'b' => 1], 'n'],
             'logical and keyword'  => ['{$a == 1 and $b + 1 == 4 ? "y" : "n"}', ['a' => 1, 'b' => 3], '1'],
             'if with and'          => ['{if $a > 0 && $b + 1 == 4 ? true : false}T{else}F{/if}', ['a' => 1, 'b' => 3], 'T'],
             'if arith cond'        => ['{if $a + 1 == 2 ? false : true}T{else}F{/if}', ['a' => 1], 'F'],
             // assignment ends the condition
             'set'                  => ['{set $r = $a > 1 ? 1 : 2}{$r}', ['a' => 5], '1'],
+            'set and'              => ['{set $r = $a && $b ? 1 : 2}{$r}', ['a' => 1, 'b' => 0], '2'],
             'set arith'            => ['{set $r = $a + 1 == 2 ? "y" : "n"}{$r}', ['a' => 1], 'y'],
             'compound assignment'  => ['{set $r = 10}{set $r += $a * 2 > 5 ? 1 : 2}{$r}', ['a' => 3], '11'],
             // ?? groups as before
             'coalesce'             => ['{$a ?? $b ? "y" : "n"}', ['b' => 1], 'y'],
+            'coalesce and'         => ['{$a ?? $b && $c ? "y" : "n"}', ['b' => 1, 'c' => 1], 'y'],
+            'coalesce and, a=0'    => ['{$a ?? $b && $c ? "y" : "n"}', ['a' => 0, 'b' => 1, 'c' => 1], 'n'],
+            'and coalesce'         => ['{$a && $b ?? $c ? "y" : "n"}', ['a' => 0, 'b' => 1], 'n'],
             'coalesce arith'       => ['{$a ?? 0 + 1 == 1 ? "y" : "n"}', [], 'y'],
             'arith coalesce'       => ['{$a + 1 == 2 ?? 5}', ['a' => 1], '1'],
             // nested ternaries
@@ -181,11 +198,11 @@ class ExprOperatorsTest extends TestCase
             'nested in else'       => ['{$a + 1 == 2 ? "aa" : $b * 2 == 6 ? "bb" : "cc"}', ['a' => 2, 'b' => 3], 'bb'],
             // tests and containment before ?
             'is set'               => ['{$a is set ? "y" : "n"}', [], 'n'],
-            'cond and is set'      => ['{$a == 1 && $b is set ? "y" : "n"}', ['a' => 1], '1'],
-            'is then arith cond'   => ['{$b is set && $a + 1 == 2 ? "y" : "n"}', ['a' => 1, 'b' => 0], '1'],
+            'cond and is set'      => ['{$a == 1 && $b is set ? "y" : "n"}', ['a' => 1], 'n'],
+            'is then arith cond'   => ['{$b is set && $a + 1 == 2 ? "y" : "n"}', ['a' => 1, 'b' => 0], 'y'],
             'is 1'                 => ['{$a is 1 ? "y" : "n"}', ['a' => 1], 'y'],
             'not in'               => ['{$b not in [3, 4] ? "y" : "n"}', ['b' => 5], 'y'],
-            'arith then in'        => ['{$a + 1 == 2 && $b in [3, 4] ? "y" : "n"}', ['a' => 1, 'b' => 3], '1'],
+            'arith then in'        => ['{$a + 1 == 2 && $b in [3, 4] ? "y" : "n"}', ['a' => 1, 'b' => 3], 'y'],
             'in'                   => ['{$b in [3, 4] ? "y" : "n"}', ['b' => 5], 'n'],
             // concatenation and modifiers
             'concat cond'          => ['{$a ~ "x" == "1x" ? "y" : "n"}', ['a' => 1], 'y'],
@@ -231,7 +248,37 @@ class ExprOperatorsTest extends TestCase
         $body = $this->fenom->compileCode('{$a + 1 >= $b * 2 ? "yes" : "no"}', 'expr.tpl')->getBody();
         $this->assertStringContainsString('(($var["a"] + 1 >= $var["b"] * 2) ? "yes" : "no")', $body);
         $body = $this->fenom->compileCode('{$a && $b == 1 ? "y" : "n"}', 'expr.tpl')->getBody();
-        $this->assertStringContainsString('$var["a"] && (($var["b"] == 1) ? "y" : "n")', $body);
+        $this->assertStringContainsString('(($var["a"] && $var["b"] == 1) ? "y" : "n")', $body);
+        $body = $this->fenom->compileCode('{$a == 1 and $b + 1 == 4 ? "y" : "n"}', 'expr.tpl')->getBody();
+        $this->assertStringContainsString('$var["a"] == 1 and (($var["b"] + 1 == 4) ? "y" : "n")', $body);
+    }
+
+    public static function providerCheckOperator(): array
+    {
+        return [
+            'and isset, missing' => ['{if $a && $b!}T{else}F{/if}', ['a' => 1], 'F'],
+            'and isset, set'     => ['{if $a && $b!}T{else}F{/if}', ['a' => 1, 'b' => 0], 'T'],
+            'and isset, a=0'     => ['{if $a && $b!}T{else}F{/if}', ['a' => 0, 'b' => 0], 'F'],
+            'and empty'          => ['{if $a && $b?}T{else}F{/if}', ['a' => 1, 'b' => 0], 'F'],
+            'and empty, missing' => ['{if $a && $b?}T{else}F{/if}', ['a' => 1], 'F'],
+            'both checks'        => ['{if $a? && $b?}T{else}F{/if}', ['a' => 1, 'b' => 2], 'T'],
+            'or empty'           => ['{if $a == 1 || $b?}T{else}F{/if}', ['a' => 2], 'F'],
+            'or empty, b=1'      => ['{if $a == 1 || $b?}T{else}F{/if}', ['a' => 2, 'b' => 1], 'T'],
+            'check then and'     => ['{if $b! && $a > 0}T{else}F{/if}', ['a' => 1], 'F'],
+            'plain check'        => ['{if $b!}T{else}F{/if}', ['b' => null], 'F'],
+        ];
+    }
+
+    /**
+     * A check operator without branches tests the operand after the last && or ||:
+     * {if $a && $b!} is $a && isset($b), not isset($a && $b), which is always true.
+     *
+     * @dataProvider providerCheckOperator
+     */
+    public function testCheckOperatorTestsItsOperand(string $code, array $vars, string $expected)
+    {
+        $this->assertClean($code, $vars, $expected);
+        $this->assertClean($code, $vars, $expected, pbFenom::FORCE_VERIFY);
     }
 
     // --- ~= needs a variable ---

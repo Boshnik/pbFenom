@@ -110,11 +110,13 @@ Fixed
   `ParseError` in the compiled template, and the shifts combine with comparisons.
 - A ternary took only the operand right before it: `{$a + 1 == 2 ? "yes" : "no"}` compiled to
   `$a + (1 == 2 ? "yes" : "no")` and failed with "Unsupported operand types: int + string".
-  Arithmetic, comparison and bitwise operators now rank above a ternary, as in PHP: it tests
-  everything back to the last `&&`, `||`, `and`, `or`, `xor` or assignment
-  (`{$a && $b == 1 ? "y" : "n"}` is still `$a && ($b == 1 ? "y" : "n")`). Expressions
-  that used to render without an error can print something else: `{$a - 1 ?: "none"}` with
-  `$a = 1` printed `0` and now prints `none`.
+  Arithmetic, comparison, bitwise operators, `&&` and `||` now rank above a ternary, as in
+  PHP: it tests everything back to the last `and`, `or`, `xor` or assignment. A check
+  operator without branches (`$b?`, `$b!`) still tests its own operand, so `{if $a && $b!}`
+  stays `$a && isset($b)`. Expressions that used to render without an error can print
+  something else: `{$a - 1 ?: "none"}` with `$a = 1` printed `0` and now prints `none`;
+  `{$a && $b == 1 ? "y" : "n"}` meant `$a && ($b == 1 ? "y" : "n")` and printed the value of
+  `&&` (`1` or nothing), it now prints `y` or `n`.
 - `{"a" ~= "b"}` compiled to `"a" .= "b"`, a PHP `ParseError` that was written to the
   compile directory; `~=` now needs a variable on the left, like `=`, and anything else is
   a `CompileException`.

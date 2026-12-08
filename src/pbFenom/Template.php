@@ -881,7 +881,8 @@ class Template extends Render
         $cond = false; // was comparison operator
         $coalesce = false; // was ?? since $start
         $start = 0; // first item after the last operator PHP ranks below a ternary
-        $cond_start = 0; // first item of a ternary's condition: after $start or the last &&, ||
+        $cond_start = 0; // first item of a ternary's condition: after the last and, or, xor or assignment
+        $check_start = 0; // first item a check operator ($a?, $a!) tests: also after the last &&, ||
         while ($tokens->valid()) {
             // parse term
             $term = $this->parseTerm($tokens, $var, -1); // term of the expression
@@ -915,12 +916,18 @@ class Template extends Render
                         $term = '(' . implode(' ', array_splice($exp, $start)) . ' ' . $term . ')';
                         $coalesce = false;
                         $var  = false;
-                    } elseif (count($exp) > $cond_start) {
-                        // comparison, arithmetic and bitwise operators rank above a ternary,
-                        // as in PHP: {$a + 1 == 2 ? …} tests ($a + 1 == 2). The condition
-                        // starts after the last &&, ||, and, or, xor or assignment.
-                        $term = '(' . implode(' ', array_splice($exp, $cond_start)) . ' ' . $term . ')';
-                        $var  = false;
+                    } else {
+                        // Arithmetic, comparison, bitwise operators, && and || rank above a
+                        // ternary, as in PHP: {$a && $b == 1 ? …} tests ($a && $b == 1). A check
+                        // operator without branches ($b?, $b!) tests the operand after the last
+                        // && or ||, so {if $a && $b!} stays $a && isset($b).
+                        $check = !$tokens->isNext(':', '?') && (!$tokens->nextToken()
+                                || $tokens->isNext(Tokenizer::MACRO_BINARY, Tokenizer::MACRO_BOOLEAN, Tokenizer::MACRO_MATH));
+                        $from  = $check ? $check_start : $cond_start;
+                        if (count($exp) > $from) {
+                            $term = '(' . implode(' ', array_splice($exp, $from)) . ' ' . $term . ')';
+                            $var  = false;
+                        }
                     }
                     $term = $this->parseTernary($tokens, $term, $var);
                     $var  = false;
@@ -942,11 +949,11 @@ class Template extends Render
                     $cond = true;
                 } elseif ($tokens->is(Tokenizer::MACRO_BOOLEAN)) {
                     $cond = false;
-                    $cond_start = count($exp) + 1;
+                    $check_start = count($exp) + 1;
                 }
                 if ($tokens->is(T_LOGICAL_AND, T_LOGICAL_OR, T_LOGICAL_XOR)) {
                     $coalesce = false;
-                    $start = $cond_start = count($exp) + 1;
+                    $start = $cond_start = $check_start = count($exp) + 1;
                 }
                 $op = $tokens->getAndNext();
             } elseif ($tokens->is(T_COALESCE)) { // null coalescing: $a ?? $b, PHP itself applies associativity and precedence
@@ -962,7 +969,7 @@ class Template extends Render
                     $op = '[]=';
                 }
                 $coalesce = false;
-                $start = $cond_start = count($exp) + 1;
+                $start = $cond_start = $check_start = count($exp) + 1;
             } elseif ($tokens->is('|')) { // bitwise or: $a | $b; a "|" before a name is a modifier, see parseTerm()
                 $op = $tokens->getAndNext();
             } elseif ($tokens->is('~') && $tokens->isNext('=')) { // assignment with concatenation: $a ~= 'asd'
@@ -972,7 +979,7 @@ class Template extends Render
                 $tokens->next()->next();
                 $op = ".=";
                 $coalesce = false;
-                $start = $cond_start = count($exp) + 1;
+                $start = $cond_start = $check_start = count($exp) + 1;
             } else {
                 break;
             }
