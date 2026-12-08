@@ -120,6 +120,20 @@ Fixed
   `{fx __halt_compiler=1 b=2}` failed with `Invalid value for parameter 'b'`, because
   `token_get_all()` stops lexing three tokens after `__halt_compiler`; the rest of the tag
   is now lexed as well.
+- `upper` / `up` and `lower` / `low` convert non-ASCII letters: `{$s|upper}` with
+  `$s = "Привет Мир"` printed `Привет Мир` unchanged, because the modifiers were
+  `strtoupper()` / `strtolower()`, which touch only ASCII. They are now
+  `Modifier::upper()` / `Modifier::lower()` on `mb_strtoupper()` / `mb_strtolower()` in
+  `pbFenom::$charset`, and print `ПРИВЕТ МИР` / `привет мир`. `null` prints an empty
+  string without the `Passing null to parameter #1` deprecation. ASCII output is the same.
+
+Changed
+
+- `ext-mbstring` is now declared in `composer.json` (`Modifier::length()` already used
+  `mb_strlen()`, and `upper` / `lower` now need it too).
+- `upper` and `lower` use Unicode's full case mapping (`straße|upper` is `STRASSE`), and
+  bytes that are not valid in `pbFenom::$charset` come out as `?`; `strtoupper()` passed
+  them through unchanged.
 
 ## pbFenom 1.1.0
 

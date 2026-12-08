@@ -67,6 +67,15 @@ class ModifiersTest extends TestCase
             array("low", "Lorem", "lorem"),
             array("low", "loREM", "lorem"),
             array("low", "223A", "223a"),
+            array("upper", "Lorem", "LOREM"),
+            array("lower", "Lorem", "lorem"),
+            // unicode
+            array("upper", "Привет Мир", "ПРИВЕТ МИР"),
+            array("up", "Привет Мир", "ПРИВЕТ МИР"),
+            array("lower", "Привет Мир", "привет мир"),
+            array("low", "Привет Мир", "привет мир"),
+            array("upper", "straße ÿ", "STRASSE Ÿ"),
+            array("lower", "ÀÉÎ Ёлка", "àéî ёлка"),
         );
     }
 
@@ -88,6 +97,41 @@ class ModifiersTest extends TestCase
                 )
             )
         );
+    }
+
+    /**
+     * null is an empty string, without strtoupper()'s "Passing null" deprecation
+     */
+    public function testUpLowNull()
+    {
+        $tpl = $this->fenom->compileCode('[{$text|upper}][{$text|up}][{$text|lower}][{$text|low}]');
+        $errors = array();
+        set_error_handler(function ($errno, $message) use (&$errors) {
+            $errors[] = array($errno, $message);
+            return true;
+        });
+        try {
+            $this->assertSame('[][][][]', $tpl->fetch(array("text" => null)));
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame(array(), $errors);
+    }
+
+    /**
+     * The case is mapped in pbFenom::$charset, not assumed to be UTF-8
+     */
+    public function testUpLowUseCharset()
+    {
+        $charset = \pbFenom::$charset;
+        \pbFenom::$charset = 'Windows-1251';
+        try {
+            $tpl = $this->fenom->compileCode('{$text|upper} {$text|lower}');
+            $out = $tpl->fetch(array("text" => mb_convert_encoding('Привет', 'Windows-1251', 'UTF-8')));
+        } finally {
+            \pbFenom::$charset = $charset;
+        }
+        $this->assertSame('ПРИВЕТ привет', mb_convert_encoding($out, 'UTF-8', 'Windows-1251'));
     }
 
     public static function providerLength()

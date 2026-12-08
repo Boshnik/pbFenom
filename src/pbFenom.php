@@ -207,10 +207,10 @@ class pbFenom
      * @var string[] list of modifiers [modifier_name => callable]
      */
     protected array $_modifiers = [
-        "upper"       => 'strtoupper',
-        "up"          => 'strtoupper',
-        "lower"       => 'strtolower',
-        "low"         => 'strtolower',
+        "upper"       => 'pbFenom\Modifier::upper',
+        "up"          => 'pbFenom\Modifier::upper', // alias of upper
+        "lower"       => 'pbFenom\Modifier::lower',
+        "low"         => 'pbFenom\Modifier::lower', // alias of lower
         "date_format" => 'pbFenom\Modifier::dateFormat',
         "date"        => 'pbFenom\Modifier::date',
         "truncate"    => 'pbFenom\Modifier::truncate',

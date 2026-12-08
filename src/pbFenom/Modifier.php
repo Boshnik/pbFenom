@@ -231,6 +231,28 @@ class Modifier
     }
 
     /**
+     * Uppercase a string in pbFenom::$charset; null is an empty string
+     *
+     * @param string|null $string
+     * @return string
+     */
+    public static function upper(?string $string): string
+    {
+        return mb_strtoupper((string) $string, \pbFenom::$charset);
+    }
+
+    /**
+     * Lowercase a string in pbFenom::$charset; null is an empty string
+     *
+     * @param string|null $string
+     * @return string
+     */
+    public static function lower(?string $string): string
+    {
+        return mb_strtolower((string) $string, \pbFenom::$charset);
+    }
+
+    /**
      * Return length of UTF8 string, array, countable object
      * @param mixed $item
      * @return int
