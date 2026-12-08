@@ -166,6 +166,14 @@ $fenom->getTemplate('user.tpl', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)->displa
 это не затрагивает. `auto_reload`, `force_compile` и `disable_cache` читаются только с
 экземпляра.
 
+Шаблон из строки получает те же опции третьим аргументом `compileCode()`, с тем же
+наследованием: шаблоны, до которых он дотягивается по имени, получают свои артефакты, а
+экземпляр не сохраняет ни одну из опций, в том числе если компиляция упала:
+
+```php
+$fenom->compileCode($code, 'chunk:42', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)->fetch($vars);
+```
+
 В песочнице шаблон не может:
 
 * вызывать функции PHP вне списка разрешённых (`{phpversion()}` падает как неизвестная

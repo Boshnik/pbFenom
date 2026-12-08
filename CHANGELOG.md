@@ -247,6 +247,15 @@ Added
   `\InvalidArgumentException`; its message now lists `href`.
 - `isAllowedAccessor(string $name)`: whether `allowAccessors()` whitelisted the accessor. The
   compiler asks it for every `{$.name}` under `disable_accessor`.
+- `compileCode(string $code, string $name = 'Runtime compile', int $options = 0)`: per-call
+  options for an inline template (MODX / PageBlocks compile templates kept in the database
+  this way), as `getTemplate($name, $options)` has them since 1.2.0.
+  `compileCode($code, 'chunk', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)` compiles the code
+  with them, and so is every template it reaches: `{include}` (also inlined by
+  `force_include`), `{insert}`, `{extends}`, `{use}`, `{import}` and `{$.fetch()}`; a named
+  one gets an artifact of its own, apart from the same template without the options. The
+  options are added to the instance's own, never kept on it — also when the compile
+  throws — and the third argument is optional, so existing calls are unchanged.
 
 Performance
 

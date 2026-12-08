@@ -1845,13 +1845,29 @@ class pbFenom
     /**
      * Compile code to template
      *
+     * $options are added to the instance's options for this template, as with
+     * getTemplate($name, $options), and every template it reaches through {include},
+     * {insert}, {extends}, {use}, {import} and {$.fetch()} is compiled with them too
+     * (a named one into an artifact of its own). The instance keeps none of them.
+     *
      * @param string $code
      * @param string $name
+     * @param int $options additional options and flags
      * @return pbFenom\Template
+     * @throws CompileException
      */
-    public function compileCode(string $code, string $name = 'Runtime compile'): Template
+    public function compileCode(string $code, string $name = 'Runtime compile', int $options = 0): Template
     {
-        return $this->getRawTemplate()->source($name, $code);
+        // the mechanism of compile(): getRawTemplate() and the templates compiled while
+        // this one is (inlined, or nested at compile time) read $_compile_options; what
+        // is looked up at render time gets them from Template::getExtraOptionsArg()
+        $outer = $this->_compile_options;
+        $this->_compile_options |= $options & ~$this->_options;
+        try {
+            return $this->getRawTemplate()->source($name, $code);
+        } finally {
+            $this->_compile_options = $outer;
+        }
     }
 
 

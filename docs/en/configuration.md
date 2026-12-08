@@ -165,6 +165,14 @@ artifact of its own, and everything it reaches is compiled under the same option
 templates of the instance are not affected. `auto_reload`, `force_compile` and
 `disable_cache` are read from the instance only.
 
+A template compiled from a string takes the same options as the third argument of
+`compileCode()`, with the same inheritance; the templates it reaches by name get artifacts
+of their own, and the instance keeps none of the options, also when the compile fails:
+
+```php
+$fenom->compileCode($code, 'chunk:42', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)->fetch($vars);
+```
+
 Under the sandbox a template cannot:
 
 * call PHP functions outside the allowed list (`{phpversion()}` fails as an unknown
