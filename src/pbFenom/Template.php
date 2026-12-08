@@ -1011,6 +1011,13 @@ class Template extends Render
     {
         do {
             if ($tokens->is('(')) {
+                // Every "(" here calls something on the value the chain has reached: a
+                // method after ->name, or the value itself (__invoke). DENY_METHODS must
+                // hold whatever started the chain — a function, modifier, static method
+                // or accessor, not only a template variable.
+                if ($this->_options & pbFenom::DENY_METHODS) {
+                    throw new \LogicException("Forbidden to call methods");
+                }
                 $code .= $this->parseArgs($tokens);
             }
             if ($tokens->is(T_OBJECT_OPERATOR) && $tokens->isNext(T_STRING)) {

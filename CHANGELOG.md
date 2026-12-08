@@ -18,6 +18,12 @@ Security
   database hands to whoever edits the rows. The header no longer carries the name (it
   stays in the artifact's properties, written with `var_export()`), and the `{extends}`
   list is built with `var_export()`.
+- `disable_methods` now holds for every method call in a chain, not only for chains that
+  start at a template variable. `{$o->run()}` was refused, but `{mk()->run()}`,
+  `{Foo::make()->run()}`, `{mk()->prop->run()}` and the same through a registered
+  modifier returning an object compiled and ran, even with every `disable_*` option on.
+  Calling the value a chain has reached, `{mk()()}`, is refused too, since on an object
+  it runs `__invoke()`. Reading a property, `{mk()->prop}`, stays allowed.
 - `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
 
 ## pbFenom 1.1.0
