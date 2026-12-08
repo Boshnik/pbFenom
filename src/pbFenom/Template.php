@@ -77,6 +77,11 @@ class Template extends Render
     public ?string $extends = null;
 
     /**
+     * Line of the static {extends} tag, for errors raised when the parent is loaded
+     */
+    public int $extends_line = 0;
+
+    /**
      * @var string|null
      */
     public ?string $extended = null;

@@ -172,6 +172,14 @@ Fixed
   `ProviderNotFoundException` used to escape without either. A top-level
   `fetch('x:page.tpl')` still throws `ProviderNotFoundException`; a dynamic
   `{extends $name}` fails the render with a `TemplateException`, as `{include $name}` does.
+  The same goes for a parent that does not exist: `{extends "nope.tpl"}` is a
+  `CompileException` ("Template nope.tpl not found in child.tpl line 2") with the
+  provider's `RuntimeException` as previous, instead of that `RuntimeException` itself; a
+  top-level `fetch('nope.tpl')` is unchanged. Any other failure while loading the parent
+  is reported at the `{extends}` tag the same way (a `\LogicException` as
+  `SecurityException`, as in `parseTag()`); compile errors inside the parent still name
+  the parent. Code that caught `RuntimeException` around a child with a missing parent
+  should catch `CompileException`.
 - The messages for unclosed constructs name the template, like the other compile errors:
   `Unclosed tag: {if} opened in page.tpl line 2` (several:
   `Unclosed tags in page.tpl: {if} opened on line 1, {foreach} opened on line 2`),

@@ -148,6 +148,45 @@ class CompileErrorsTest extends TestCase
         $this->assertSame(3, $e->getLine());
     }
 
+    public function testMissingParentInExtendsIsCompileError()
+    {
+        file_put_contents($this->sandbox . '/tpl/child.tpl', "line 1\n{extends 'nope.tpl'}\n{block 'b'}x{/block}");
+        $e = $this->fetchCompileError($this->sandboxFenom(), 'child.tpl');
+        $this->assertStringStartsWith('Template nope.tpl not found in child.tpl line 2', $e->getMessage());
+        $this->assertSame('child.tpl', $e->getFile());
+        $this->assertSame(2, $e->getLine());
+        $this->assertInstanceOf(\RuntimeException::class, $e->getPrevious());
+        $this->assertSame([], glob($this->sandbox . '/cache/*'));
+
+        $this->execError('{extends "nope.tpl"}', CompileException::class, 'Template nope.tpl not found in inline.tpl line 1');
+    }
+
+    public function testMissingParentDeeperInTheExtendsChainNamesThatParent()
+    {
+        file_put_contents($this->sandbox . '/tpl/child.tpl', "{extends 'mid.tpl'}\n{block 'b'}x{/block}");
+        file_put_contents($this->sandbox . '/tpl/mid.tpl', "mid\n\n{extends 'nope.tpl'}");
+        $e = $this->fetchCompileError($this->sandboxFenom(), 'child.tpl');
+        $this->assertStringStartsWith('Template nope.tpl not found in mid.tpl line 3', $e->getMessage());
+        $this->assertSame('mid.tpl', $e->getFile());
+        $this->assertSame(3, $e->getLine());
+    }
+
+    public function testCompileErrorInTheParentStillNamesTheParent()
+    {
+        file_put_contents($this->sandbox . '/tpl/child.tpl', "{extends 'parent.tpl'}\n{block 'b'}x{/block}");
+        file_put_contents($this->sandbox . '/tpl/parent.tpl', "p\n{if 1}");
+        $e = $this->fetchCompileError($this->sandboxFenom(), 'child.tpl');
+        $this->assertStringStartsWith('Unclosed tag: {if} opened in parent.tpl line 2', $e->getMessage());
+        $this->assertSame('parent.tpl', $e->getFile());
+    }
+
+    public function testMissingTemplateAtTopLevelIsStillRuntimeException()
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Template nope.tpl not found');
+        $this->sandboxFenom()->fetch('nope.tpl', []);
+    }
+
     public function testUnknownProviderAtTopLevelIsStillProviderNotFound()
     {
         $this->expectException(ProviderNotFoundException::class);
