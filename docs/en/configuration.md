@@ -36,10 +36,10 @@ $fenom->setCompileId('admin_');
 ```
 
 You rarely need it — the cache key already includes a fingerprint of the registered
-modifiers, tags, accessors, tests, function whitelist, call filters and the charset (see
-`getSignature()` below). It does not include the [source filters](#callbacks-and-filters),
-so two instances that differ only in their filters need different compile ids or
-directories.
+modifiers, tags, accessors, tests, function whitelist, call filters, source filters and the
+charset (see `getSignature()` below). A closure filter counts there only as "a closure", so
+two instances that differ only in *which* closure filters they added need different compile
+ids or directories.
 
 ### Template settings
 
@@ -334,8 +334,9 @@ compiles: the registered modifiers and tests; each tag's type, string callbacks 
 tags; each accessor's string callback, or the PHP code and parser of an
 `addAccessorSmart()` accessor; the allowed-function whitelist (`addAllowedFunctions()`,
 `setAllowedFunctions()`, `removeAllowedFunctions()`); the
-`allowAccessors()` whitelist; the `addCallFilter()` patterns; the charset and whether it
-matches `default_charset`; and the cache format version. It is folded into every compiled
+`allowAccessors()` whitelist; the `addCallFilter()` patterns; the
+[source filters](#callbacks-and-filters), in the order they were added; the charset and
+whether it matches `default_charset`; and the cache format version. It is folded into every compiled
 filename, so two differently configured instances can safely share one compile directory,
 while identically configured ones share artifacts whatever order they registered things
 in. Closure callables are replaced by a marker on purpose — they compile to a runtime
@@ -343,17 +344,22 @@ in. Closure callables are replaced by a marker on purpose — they compile to a 
 destabilise the key between processes. Other objects count by class.
 
 The value is memoised. Every registering method resets it, and a change of
-`pbFenom::$charset` or `default_charset` is picked up on the next call. Tags and
-modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not part of it,
-and neither are the [source filters](#callbacks-and-filters).
+`pbFenom::$charset` or `default_charset` is picked up on the next call. Resetting it also
+empties the instance's in-memory template cache (as `flush()` does), so the next `fetch()`
+after `addModifier()`, `addFilter()`, `allowAccessors()` and the like on a live instance
+uses the new configuration; a `Render` you already hold keeps the code it was compiled
+with. Tags and modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not
+part of it.
 
 ### Callbacks and filters
 
 Filters change the template while it is compiled; they run in the order they were added
-and are not called at render time. They are **not** part of the
-[cache signature](#cache-signature): after adding or changing one, remove the compiled
-templates with `clearAllCompiles()` (or turn on *force_compile* while developing),
-otherwise artifacts compiled without it keep being served.
+and are not called at render time. They are part of the
+[cache signature](#cache-signature) in order: a string or array callable by its name, a
+closure only as a marker. Adding a filter therefore compiles templates anew, but after
+changing the code of a closure filter remove the compiled templates with
+`clearAllCompiles()` (or turn on *force_compile* while developing), otherwise artifacts
+compiled with the old closure keep being served.
 
 #### Before compile callback
 

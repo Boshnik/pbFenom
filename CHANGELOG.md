@@ -40,6 +40,22 @@ Security
   cyclic (`a.tpl` → `b.tpl` → `a.tpl`) or self `{import}` ended in "Maximum call stack size
   reached", a fatal error nothing can catch. It now aborts at `pbFenom::$max_template_depth`
   with a `CompileException` ("Template nesting is too deep"), like a cyclic `{insert}`.
+- Source filters (`addPreFilter()`, `addFilter()`, `addTagFilter()`, `addPostFilter()`)
+  rewrite the generated code but were not part of the cache signature, so two instances
+  sharing a compile directory, one with a filter and one without, served each other's
+  compiled template. They are now part of it, in order (a closure filter by a marker), and
+  adding one resets the signature.
+- A registry change on a live instance (`addModifier()`, `addAllowedFunctions()`,
+  `allowAccessors()`, `addPreFilter()`…) did not reach a template it had already loaded:
+  the in-memory cache is keyed without the signature, so the next `fetch()` served the old
+  `Render`, e.g. one compiled while a function was still whitelisted. Resetting the
+  signature now empties the in-memory cache too; a `Render` the caller holds keeps working.
+- Cache keys of template chains: `getCompileName()` joined an array name with `.`, so
+  `['a', 'b']` got the digest of `'a.b'` and `['a.b', 'c']` that of `['a', 'b.c']`; the
+  in-memory cache joined it with `,`, so the chain `['a', 'b']` and the template `'a,b'`
+  shared a slot (and `templateExists('a,b')` answered true from it). Both keys now tell a
+  name from a chain and serialize the chain whole. Every compiled filename changes digest
+  once; the readable part and the `.<32 hex>.php` tail `clearAllCompiles()` looks for stay.
 
 Changed
 

@@ -589,6 +589,7 @@ class pbFenom
      */
     public function addPreFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->pre_filters[] = $cb;
         return $this;
     }
@@ -608,6 +609,7 @@ class pbFenom
      */
     public function addPostFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->post_filters[] = $cb;
         return $this;
     }
@@ -626,6 +628,7 @@ class pbFenom
      */
     public function addFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->filters[] = $cb;
         return $this;
     }
@@ -642,6 +645,7 @@ class pbFenom
      */
     public function addTagFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->tag_filters[] = $cb;
         return $this;
     }
@@ -1300,9 +1304,10 @@ class pbFenom
                 }
             }
             unset($name);
-            $key = $options . "@" . implode(",", $template);
+            // joined with "," the chain ['a', 'b'] shared a slot with the template 'a,b'
+            $key = $options . "@a:" . serialize(array_values($template));
         } else {
-            $key = $options . "@" . $template;
+            $key = $options . "@s:" . $template;
         }
         if (isset($this->_storage[$key])) {
             /** @var pbFenom\Template $tpl */
@@ -1336,7 +1341,7 @@ class pbFenom
      */
     public function templateExists(string $template): bool
     {
-        $key = $this->_options . "@" . $template;
+        $key = $this->_options . "@s:" . $template; // as getTemplate() keys a name
         if (isset($this->_storage[$key])) { // already loaded
             return true;
         }
@@ -1497,6 +1502,13 @@ class pbFenom
             'call_filters'       => self::_sortedSet($this->call_filters),
             // checked at compile time only, like _allowed_funcs
             '_allowed_accessors' => $this->getAllowedAccessors(),
+            // source filters rewrite the code; each is an ordered list, kept in order
+            // (ksort() of a list is a no-op). A closure filter counts as a marker, so
+            // instances that differ only in which closure they added still share.
+            'pre_filters'        => self::_signatureOf($this->pre_filters),
+            'filters'            => self::_signatureOf($this->filters),
+            'tag_filters'        => self::_signatureOf($this->tag_filters),
+            'post_filters'       => self::_signatureOf($this->post_filters),
         ];
     }
 
@@ -1533,11 +1545,15 @@ class pbFenom
     }
 
     /**
-     * Drop the memoised signature after a registry change.
+     * Drop the memoised signature after a registry change, and the in-memory cache with
+     * it: its keys do not carry the signature, so a template loaded before the change
+     * would keep being served. Only the instance's references go — a Render the caller
+     * holds, or one being rendered, keeps working with the code it was compiled with.
      */
     protected function _resetSignature(): void
     {
         $this->_signature = null;
+        $this->_storage = [];
     }
 
     /**
@@ -1550,14 +1566,16 @@ class pbFenom
     public function getCompileName(array|string $tpl, int $options = 0): string
     {
         $options = $this->_options | $options;
+        // the two forms are tagged and an array is serialized whole: joined with "." it
+        // gave ['a', 'b'] the digest of 'a.b', and ['a.b', 'c'] that of ['a', 'b.c']
         if (is_array($tpl)) {
-            $hash = implode(".", $tpl) . ":" . $options . ":" . $this->getSignature();
+            $hash = "arr:" . serialize(array_values($tpl)) . ":" . $options . ":" . $this->getSignature();
             foreach ($tpl as &$t) {
                 $t = urlencode(str_replace(":", "_", basename($t)));
             }
             $tpl = implode("~", $tpl);
         } else {
-            $hash = $tpl . ":" . $options . ":" . $this->getSignature();
+            $hash = "str:" . $tpl . ":" . $options . ":" . $this->getSignature();
             $tpl = urlencode(str_replace(":", "_", basename($tpl)));
         }
         if (strlen($tpl) > self::$filename_length) { // was `$tpl > ...`: a string/int compare
