@@ -881,6 +881,7 @@ class Template extends Render
         $cond = false; // was comparison operator
         $coalesce = false; // was ?? since $start
         $start = 0; // first item after the last operator PHP ranks below a ternary
+        $cond_start = 0; // first item of a ternary's condition: after $start or the last &&, ||
         while ($tokens->valid()) {
             // parse term
             $term = $this->parseTerm($tokens, $var, -1); // term of the expression
@@ -914,9 +915,11 @@ class Template extends Render
                         $term = '(' . implode(' ', array_splice($exp, $start)) . ' ' . $term . ')';
                         $coalesce = false;
                         $var  = false;
-                    } elseif ($cond) {
-                        $term = array_pop($exp) . ' ' . $term;
-                        $term = '(' . array_pop($exp) . ' ' . $term . ')';
+                    } elseif (count($exp) > $cond_start) {
+                        // comparison, arithmetic and bitwise operators rank above a ternary,
+                        // as in PHP: {$a + 1 == 2 ? …} tests ($a + 1 == 2). The condition
+                        // starts after the last &&, ||, and, or, xor or assignment.
+                        $term = '(' . implode(' ', array_splice($exp, $cond_start)) . ' ' . $term . ')';
                         $var  = false;
                     }
                     $term = $this->parseTernary($tokens, $term, $var);
@@ -939,10 +942,11 @@ class Template extends Render
                     $cond = true;
                 } elseif ($tokens->is(Tokenizer::MACRO_BOOLEAN)) {
                     $cond = false;
+                    $cond_start = count($exp) + 1;
                 }
                 if ($tokens->is(T_LOGICAL_AND, T_LOGICAL_OR, T_LOGICAL_XOR)) {
                     $coalesce = false;
-                    $start = count($exp) + 1;
+                    $start = $cond_start = count($exp) + 1;
                 }
                 $op = $tokens->getAndNext();
             } elseif ($tokens->is(T_COALESCE)) { // null coalescing: $a ?? $b, PHP itself applies associativity and precedence
@@ -958,14 +962,17 @@ class Template extends Render
                     $op = '[]=';
                 }
                 $coalesce = false;
-                $start = count($exp) + 1;
+                $start = $cond_start = count($exp) + 1;
             } elseif ($tokens->is('|')) { // bitwise or: $a | $b; a "|" before a name is a modifier, see parseTerm()
                 $op = $tokens->getAndNext();
             } elseif ($tokens->is('~') && $tokens->isNext('=')) { // assignment with concatenation: $a ~= 'asd'
+                if (!$var) {
+                    break;
+                }
                 $tokens->next()->next();
                 $op = ".=";
                 $coalesce = false;
-                $start = count($exp) + 1;
+                $start = $cond_start = count($exp) + 1;
             } else {
                 break;
             }
@@ -1055,8 +1062,9 @@ class Template extends Render
             case T_DEC:
             case T_INC:
                 if ($this->_options & pbFenom::FORCE_VERIFY) {
+                    $op   = $tokens->getAndNext();
                     $var  = $this->parseVariable($tokens);
-                    $code = $unary . '(isset(' . $var . ') ? ' . $tokens->getAndNext() . $this->parseVariable($tokens) . ' : null)';
+                    $code = $unary . '(isset(' . $var . ') ? ' . $op . $var . ' : null)';
                 } else {
                     $code = $unary . $tokens->getAndNext() . $this->parseVariable($tokens);
                 }
@@ -1363,8 +1371,6 @@ class Template extends Render
                 $tokens->get("]");
                 $tokens->next();
                 $var .= $key;
-            } elseif ($t === T_DNUMBER) {
-                $var .= '[' . substr($tokens->getAndNext(), 1) . ']';
             } elseif ($t === T_OBJECT_OPERATOR) {
                 $var .= "->" . $tokens->getNext(T_STRING);
                 $tokens->next();

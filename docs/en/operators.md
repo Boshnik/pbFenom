@@ -148,6 +148,12 @@ the step to the end of the range and failed with a `TypeError`.
 {$a ? 5 : 10} {* outputs 10 *}
 ```
 
+Arithmetic, comparison and bitwise operators rank above a ternary operator, as in PHP, so the
+ternary tests everything back to the last `&&`, `||`, `and`, `or`, `xor` or assignment:
+`{$a + 1 >= $b * 2 ? "yes" : "no"}` tests `$a + 1 >= $b * 2`. Unlike PHP, `&&` and `||` end
+the condition: `{$a && $b == 1 ? "y" : "n"}` means `$a && ($b == 1 ? "y" : "n")`. Use
+parentheses to test them together: `{($a && $b == 1) ? "y" : "n"}`.
+
 ### Check operators
 
 * `$a?` - returns `TRUE` if `$a` is not empty

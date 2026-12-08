@@ -136,7 +136,7 @@ class Tokenizer
         ],
         self::MACRO_COND    => [
             \T_IS_EQUAL            => 1, \T_IS_IDENTICAL        => 1, ">"                    => 1,
-            "<"                    => 1, \T_SL                  => 1, \T_SR                  => 1,
+            "<"                    => 1, \T_IS_GREATER_OR_EQUAL => 1,
             \T_IS_NOT_EQUAL        => 1, \T_IS_NOT_IDENTICAL    => 1, \T_IS_SMALLER_OR_EQUAL => 1,
         ],
         self::MACRO_EQUALS  => [

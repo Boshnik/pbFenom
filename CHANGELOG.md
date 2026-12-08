@@ -104,6 +104,24 @@ Fixed
   enclosing loop already uses (`index=$i` in both) hands it back when it ends, so the outer
   loop sees its own `$i` again instead of the inner loop's last value. What the parent
   writes to the variable still moves the counter, as upstream.
+- `>=` was not a comparison operator for the ternary, so `{$a >= 5 ? "yes" : "no"}` compiled
+  to `$a >= (5 ? "yes" : "no")` and printed nothing; `<<` and `>>` were taken for one, so
+  `{$a << 1 == 2}` was refused. `{$a >= 5 <= 10}` is now a `CompileException` instead of a
+  `ParseError` in the compiled template, and the shifts combine with comparisons.
+- A ternary took only the operand right before it: `{$a + 1 == 2 ? "yes" : "no"}` compiled to
+  `$a + (1 == 2 ? "yes" : "no")` and failed with "Unsupported operand types: int + string".
+  Arithmetic, comparison and bitwise operators now rank above a ternary, as in PHP: it tests
+  everything back to the last `&&`, `||`, `and`, `or`, `xor` or assignment
+  (`{$a && $b == 1 ? "y" : "n"}` is still `$a && ($b == 1 ? "y" : "n")`). Expressions
+  that used to render without an error can print something else: `{$a - 1 ?: "none"}` with
+  `$a = 1` printed `0` and now prints `none`.
+- `{"a" ~= "b"}` compiled to `"a" .= "b"`, a PHP `ParseError` that was written to the
+  compile directory; `~=` now needs a variable on the left, like `=`, and anything else is
+  a `CompileException`.
+- `{++$a}` and `{--$a}` always failed under `force_verify` ("Unexpected token '++'"). They
+  now change a variable that is set and give `null` without a notice for a missing one.
+- A float after a variable, `{$a 1e5}`, compiled to `$a[e5]` ("Undefined constant") and
+  is now a `CompileException`. Numeric keys (`{$a.0}`, `{$a.1.2}`) work as before.
 
 Changed
 
