@@ -1141,9 +1141,22 @@ class pbFenom
      */
     public function pipe(array|string $template, callable $callback, array $vars = array(), int $chunk = 1_000_000): array
     {
+        $level = ob_get_level();
         ob_start($callback, $chunk, PHP_OUTPUT_HANDLER_STDFLAGS);
-        $data = $this->getTemplate($template)->display($vars);
-        ob_end_flush();
+        $done = false;
+        try {
+            $data = $this->getTemplate($template)->display($vars);
+            $done = true;
+        } finally {
+            if ($done) {
+                ob_end_flush();
+            } else {
+                // The callback still sees what was buffered; its return value is
+                // dropped, so a half-rendered page does not reach the enclosing output.
+                while (ob_get_level() > $level && ob_end_clean()) {
+                }
+            }
+        }
         return $data;
     }
 
@@ -1495,6 +1508,12 @@ class pbFenom
             if (!rename($compile_path, $cache_path)) {
                 unlink($compile_path);
                 throw new CompileException("Can't to move the file $compile_path -> $cache_path");
+            }
+            // rename() gives the path a new file, but an opcache that does not revalidate
+            // (validate_timestamps=0, a long revalidate_freq) keeps the old opcodes for
+            // it: auto_reload would serve the old template and recompile on every request.
+            if (function_exists('opcache_invalidate')) {
+                @opcache_invalidate($cache_path, true);
             }
         }
         return $template;

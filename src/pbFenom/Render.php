@@ -247,14 +247,19 @@ class Render extends \ArrayObject
      */
     public function display(array $values): array
     {
+        // {set}, {add}, {filter} and block functions buffer their content; an exception
+        // inside one used to leave the buffer open for whoever called the render.
+        $level = ob_get_level();
         $this->_fenom->enterRender($this->getName());
         try {
             ($this->_code)($values, $this);
         } catch (TemplateException $e) {
+            self::closeBuffers($level);
             // already carries a template name; re-wrapping once per {include} level
             // produced "unhandled exception in `a`: unhandled exception in `b`: ..."
             throw $e;
         } catch (\Throwable $e) {
+            self::closeBuffers($level);
             throw new TemplateException("unhandled exception in the template `{$this->getName()}`: {$e->getMessage()}", 0, $e);
         } finally {
             $this->_fenom->leaveRender();
@@ -270,13 +275,23 @@ class Render extends \ArrayObject
      */
     public function fetch(array $values): string
     {
+        $level = ob_get_level();
         ob_start();
         try {
             $this->display($values);
             return ob_get_clean();
-        } catch (\Exception $e) {
-            ob_end_clean();
+        } catch (\Throwable $e) {
+            self::closeBuffers($level);
             throw $e;
+        }
+    }
+
+    /**
+     * Discard the output buffers opened above $level.
+     */
+    private static function closeBuffers(int $level): void
+    {
+        while (ob_get_level() > $level && ob_end_clean()) {
         }
     }
 

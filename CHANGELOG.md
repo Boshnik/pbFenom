@@ -93,6 +93,21 @@ Fixed
   used to compute `(max - min + 1) / step`, so `range(1..10, 3)` counted 3 of its four
   elements and a negative step counted below zero, and `{foreach ... last=$l}` marked
   `7` as last in `1,4,7,10` (and `10` too). `5..1` still counts 0 and iterates nothing.
+- A recompiled template is no longer served stale from opcache. The artifact is replaced
+  with `rename()`, and an opcache that does not revalidate files
+  (`opcache.validate_timestamps=0`, or a long `revalidate_freq`) kept the old opcodes for
+  the path, so under `auto_reload` an edited template went on printing its old text and
+  was recompiled on every request. The artifact is now passed to `opcache_invalidate()`
+  after the `rename()`, when the function exists; a failure there does not fail the
+  compile.
+- An exception inside `{set}...{/set}`, `{add}`, `{filter}` or a block function no longer
+  leaves output buffers open: `fetch()` and `display()` returned with `ob_get_level()`
+  one or more levels above where they started, and `pipe()` also left its own buffer,
+  so the rest of the caller's output went into it. A render now discards the buffers it
+  opened above its starting level before rethrowing, each nested `{include}` the same,
+  and buffers the caller opened are left alone. A failing `pipe()` closes its buffer
+  with `ob_end_clean()`: the callback still receives the buffered text, but its return
+  value no longer reaches the enclosing output.
 
 ## pbFenom 1.1.0
 
