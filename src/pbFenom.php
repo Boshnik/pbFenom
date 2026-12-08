@@ -8,6 +8,7 @@ declare(strict_types=1);
  * For the full copyright and license information, please view the license.md
  * file that was distributed with this source code.
  */
+use pbFenom\Accessor;
 use pbFenom\Error\CompileException;
 use pbFenom\Error\ProviderNotFoundException;
 use pbFenom\ProviderInterface;
@@ -211,10 +212,21 @@ class pbFenom
     private ?string $_signature = null;
 
     /**
-     * @var string pbFenom::$charset and default_charset the memoised signature was computed
-     * for: both are global and can change after memoisation
+     * @var string|null pbFenom::$charset the memoised signature and the in-memory cache
+     *      belong to; null before the first check. See _checkGlobals().
      */
-    private string $_signature_charset = '';
+    private ?string $_global_charset = null;
+
+    /**
+     * @var string|false default_charset the memoised signature and the in-memory cache belong to
+     */
+    private string|false $_global_default_charset = false;
+
+    /**
+     * @var array<string, string> pbFenom\Accessor::$vars the memoised signature and the
+     *      in-memory cache belong to
+     */
+    private array $_global_accessor_vars = [];
 
     /**
      * @var int nesting level of the current render. A cyclic {include} otherwise
@@ -1339,6 +1351,14 @@ class pbFenom
      */
     public function getTemplate(string|array $template, int $options = 0): Render
     {
+        // _checkGlobals(), with its condition inlined: this is the hot path of every
+        // fetch() and {include}, and the condition is all it does while nothing changes
+        if ($this->_global_charset !== self::$charset
+            || $this->_global_default_charset !== ini_get('default_charset')
+            || $this->_global_accessor_vars !== Accessor::$vars
+        ) {
+            $this->_checkGlobals();
+        }
         $options |= $this->_options;
         if (is_array($template)) {
             // {extends $name} puts a template value here. Everything below is typed
@@ -1507,27 +1527,53 @@ class pbFenom
      * instances sharing a compile directory but configured with different modifiers,
      * tags, accessors or charset silently served each other's compiled templates.
      * Memoised: it is read for every compiled name. Registry setters reset it; the
-     * charset and default_charset are global, so a change to either is checked here.
+     * global settings in it (the charset, default_charset, Accessor::$vars) are checked
+     * here and by getTemplate(), see _checkGlobals().
      *
      * @return string
      */
     public function getSignature(): string
     {
-        $charset = self::$charset . '|' . ini_get('default_charset');
-        if ($this->_signature === null || $this->_signature_charset !== $charset) {
+        $this->_checkGlobals();
+        if ($this->_signature === null) {
             $parts = $this->_signatureParts();
             ksort($parts);
             $this->_signature = substr(hash('sha256', serialize($parts)), 0, 12);
-            $this->_signature_charset = $charset;
         }
         return $this->_signature;
+    }
+
+    /**
+     * The global settings in the signature are a static property or an ini value, and
+     * nothing announces their change: the values the memoised signature and the in-memory
+     * cache belong to are kept, and a change drops both (_resetSignature()), so the next
+     * fetch() of a loaded template compiles it under the new value or loads the artifact
+     * compiled under it. This runs on every getTemplate(), so it is kept cheap: an
+     * unchanged string or array is the very value kept here and compares by identity,
+     * nothing is serialised.
+     */
+    private function _checkGlobals(): void
+    {
+        $default = ini_get('default_charset');
+        if ($this->_global_charset !== self::$charset
+            || $this->_global_default_charset !== $default
+            || $this->_global_accessor_vars !== Accessor::$vars
+        ) {
+            $this->_resetSignature();
+            $this->_global_charset = self::$charset;
+            $this->_global_default_charset = $default;
+            $this->_global_accessor_vars = Accessor::$vars;
+        }
     }
 
     /**
      * What getSignature() hashes: everything that is pasted into an artifact or decides
      * at compile time whether a template compiles at all. Every entry must be stable
      * between processes and independent of registration order. A subclass, or a new
-     * registry, adds its entries here and calls _resetSignature() from its setters.
+     * registry, adds its entries here and calls _resetSignature() from its setters; a
+     * global setting is checked by _checkGlobals() instead. The limits ($max_template_depth,
+     * $max_compiled_size, $filename_length) are not here: they guard the compilation, and
+     * a template compiles to the same code under any of them.
      *
      * @return array<string, mixed>
      */
@@ -1539,6 +1585,8 @@ class pbFenom
             // matches default_charset
             'charset'            => self::$charset,
             'charset_is_default' => strcasecmp(self::$charset, (string)ini_get('default_charset')) === 0,
+            // the PHP code {$.get}, {$.server}... compile to, and which of them compile
+            'accessor_vars'      => self::_signatureOf(Accessor::$vars),
             '_modifiers'         => self::_signatureOf($this->_modifiers),
             '_tests'             => self::_signatureOf($this->_tests),
             // type, string callbacks pasted as direct calls, nested and float tags

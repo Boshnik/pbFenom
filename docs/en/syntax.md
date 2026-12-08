@@ -107,7 +107,7 @@ Unnamed system variable starts with `$.` and allows access to global system vari
 * `$.tpl.basename` returns current template name without the scheme.
 * `$.tpl.scm` returns the scheme (provider name) of the template.
 * `$.tpl.options` returns the options of the template as an integer.
-* `$.tpl.depends` returns the templates the compiled template depends on, itself included, as `[scheme => [name => time]]`.
+* `$.tpl.depends` returns the templates the compiled template depends on, itself included, as `[scheme => [name => time]]`: every template whose code it compiled in (`{import}`, `{use}`, `{extends}`, `{insert}`, `{include}` under `force_include`), through any number of levels.
 * `$.tpl.time` returns the timestamp of the last change of the template.
   `$.tpl` exposes these six properties only; any other name is a compile error.
 * `$.version` returns version of the pbFenom.

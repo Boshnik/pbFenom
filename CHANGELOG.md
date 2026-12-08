@@ -83,8 +83,8 @@ Security
   `/\host`, `page.html`, `../up`, `path/with:colon`), and HTML-escapes them; anything else
   is `''`. Tabs and newlines anywhere and spaces/ASCII controls at the ends are removed
   first, as the browser does, so `java<TAB>script:` and `\x01javascript:` are caught too.
-  Under `auto_escape` the result is escaped twice like any `|escape` (`&` becomes
-  `&amp;amp;`, a rejected URL stays `''`): write `{raw $url|escape:'href'}` there.
+  Under `auto_escape` `{$url|escape:'href'}` is escaped once, like any tag that ends in
+  `|escape` (see Fixed).
 
 Fixed
 
@@ -244,6 +244,86 @@ Fixed
   ("parseTerm(): Argument #2 ($is_var) must be of type ?bool, string given"): the range end
   was parsed into a variable that the `++`/`--` branch had just set to a string. It compiles
   now, as it did without `force_verify`.
+- A check of a variable after a unary operator, `{-$a!}`, `{!$a is set}`, `{~$a is not set}`,
+  `{-$a !: "d"}`, `{if -$a.b is set}` or `{!$o->p ! "y" : "n"}`, compiled to `isset(-$a)`:
+  PHP refused the compiled template with an uncatchable fatal error ("Cannot use isset() on
+  the result of an expression") every time it loaded it. So did a check of a writable
+  accessor (`addAccessorSmart()` with `ACCESSOR_VAR` or `ACCESSOR_PROPERTY`) under
+  `force_verify` (`{$.acc.x!}`), or followed by `++`/`--` or a method call. Only a plain
+  variable is checked with `isset()`/`empty()` now; anything else is an expression whose value
+  is checked (`-$a !== null`, `!-$a`, `-$a ?: …`), as under `force_verify` already.
+  **Output change:** `{-$a?}` and `{~$a?}` print the value of the expression, like
+  `{$a + 1?}`, instead of `1` (in a condition nothing changes); `{$.acc.x++ ?: "d"}` and
+  `{foreach $.acc.list->items() as …}` evaluate the expression once instead of two to four
+  times. **Breaking** for an assignment to a variable after a unary operator: `{-$a = 5}`
+  (PHP's `-($a = 5)`), `{!$a += 1}` are a `CompileException` ("Unexpected token '='"), as
+  they were under `force_verify`; write `{-($a = 5)}`. `{for -$i = 1 to=3}` compiled to an
+  endless loop and is a `CompileException` too.
+- Under `force_verify` the target of a write was read like any variable, through
+  `(isset($a) ? $a : null)`, and stopped being a variable: `{for $i = 1 to=3}` was a
+  `CompileException` ("Unexpected token '='") with any parameters, and so was every inline
+  assignment: `{$a = 1}`, `{$a.b += 1}`, `{$a ~= "x"}`, `{$a ??= 1}`, `{$a[] = 1}`,
+  `{if $a = …}`, `{strlen($a = …)}`. The counter of `{for}` is parsed like the target of
+  `{set}` now, and the variable on the left of an assignment is written as it is; what is read
+  (the right side, the bounds and the step of `{for}`) is still verified, quietly on a missing
+  variable. A compound assignment to a missing variable (`{$a += 1}`, `{$a ~= "x"}`) gives
+  PHP's "Undefined array key" warning, as `{set $a += 1}` always did. A write through `?->`
+  and after a unary operator stays a `CompileException`.
+- `{continue}` skipped the code at the end of the loop body that advanced `index=` and
+  `first=` (and `$value@index`, `$value@first`): `{foreach [1, 2, 3] as $v index=$i}{if $v == 2}{continue}{/if}{$i}{/foreach}`
+  printed `01` instead of `02`, and after a `{continue}` on the first iteration `first=`
+  stayed true on the next one, in `{foreach}` and in `{for}`. `{for … first=$f}` with
+  `{forelse}` never reset `$f` at all (`{for $i = 1 to=5 step=2 first=$f}` printed `111`
+  for `{$f}`). `{foreach}` now advances them at the start of the next iteration, `{for}` in
+  its header, so `{continue}` ends an iteration like the end of the body does. After the
+  loop the values are as before: a loop that ran to its end leaves `index` = the number of
+  iterations, `first` false and `last` true; `{break}` leaves the values of the iteration it
+  left. `last=` was not affected. **Output change** for loops with `{continue}` and
+  `index=`/`first=`, and for `{for}` with `first=` and `{forelse}`.
+- Dependencies were not transitive. A template that compiles in code of another one
+  (`{import}`, `{use}`, `{extends}`, `{insert}`, `{include}` under `force_include`, a
+  template chain) recorded that template only, not the templates it compiled in itself: with
+  `a.tpl` `{import "b.tpl"}` and `b.tpl` `{import "c.tpl"}`, or a three-level `{extends}`,
+  an edit of `c.tpl` under `auto_reload` never recompiled `a.tpl` — neither in the instance
+  that held it nor in a new one loading it from the compile directory. The dependencies of
+  each such template are now added as well, through every level and across providers
+  (`scm:`), each template once; `{$.tpl.depends}` and `Render::getDepends()` list them too.
+  `{include}` without `force_include` and `{$.fetch()}` stay run-time calls that check the
+  included template when it renders. Artifacts keep their format.
+- A change of `pbFenom::$charset` or `default_charset` did not reach a template the
+  instance had already loaded: the signature noticed it, but `getTemplate()` kept serving
+  the template from memory, so `{$a}` under `auto_escape` escaped in the old charset until
+  `flush()`. A change of `pbFenom\Accessor::$vars` (the PHP code `{$.get}`, `{$.server}`…
+  compile to) was not noticed at all: instances before and after it shared an artifact, and
+  an entry removed from the table kept compiling from the cache. The table is now part of
+  the cache signature, and `getTemplate()` compares the three values with those its
+  memoised signature and in-memory cache belong to: a change drops both, so the next
+  `fetch()` compiles the template under the new value, or loads the artifact compiled under
+  it earlier. The limits `$max_template_depth`, `$max_compiled_size` and `$filename_length`
+  stay out of the signature: they guard the compilation (or shape the filename), a template
+  that compiles under one limit compiles to the same code under another, and the depth of
+  `{include}` is checked against the current value when it renders. Compiled filenames
+  change once.
+- Under `auto_escape` an explicit `|escape` was escaped a second time: every output tag went
+  through `htmlspecialchars()` whatever its expression, so `{$a|escape}` printed `a&amp;amp;b`
+  for `a&b` and `{$url|escape:'href'}` broke the `&` of every accepted link. Auto-escaping
+  is now left out when the last operation of the tag's expression is the built-in
+  `pbFenom\Modifier::escape` applied as a modifier with a strategy written in the template
+  whose result is safe both as HTML text and in a quoted attribute: `html` (the default),
+  `attr`, `href`, `url`, `query`, in any case (`{$a|escape}`, `{$a|e}`,
+  `{$a|lower|escape:'attr'}`). The compiler decides this from the expression; the value is
+  never inspected. Everything else is auto-escaped as before: `|escape:'js'` (the bare `"`
+  of its literal would close `onclick="…"`; inside `<script>` print it with `{raw}` or in
+  `{autoescape false}`), a strategy in a variable or an expression (`|escape:$type`), a
+  modifier after `|escape` (`{$a|escape|upper}`), `~`, an operator, `?:`, `??` or
+  brackets (`{$a|escape ~ $b}`, `{$a ?? $b|escape}`, `{($a|escape)}`), `{escape($a)}` called as
+  a function, a value that went through a variable (`{set $x = $a|escape}{$x}`, an
+  `{include}` parameter), and a callable other than the built-in registered as `escape` /
+  `e` with `addModifier()` (the built-in under another name counts). `{autoescape true}` and
+  `{escape true}` follow the same rule; `{raw}`, `{autoescape false}`, `:raw` and
+  `|unescape` are unchanged, and without `auto_escape` nothing changes. **Output change**
+  under `auto_escape` for tags that end in `|escape` with one of those five strategies: the
+  modifier's result, escaped once.
 
 Changed
 

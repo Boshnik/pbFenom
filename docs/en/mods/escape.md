@@ -81,9 +81,58 @@ The strategy checks the scheme only; it does not normalize or percent-encode the
 does not check the host. It is meant for a quoted attribute — an unquoted one is not
 supported, as with `html`.
 
-Under `auto_escape` the tag's result is escaped again, so `{$link|escape:'href'}` is escaped
-twice: a rejected URL is still `''`, but `&` in an accepted one becomes `&amp;amp;` and the
-link breaks. Write `{raw $link|escape:'href'}` (or use `{autoescape false}`) there.
+## Under `auto_escape`
 
-Under `auto_escape` an explicit `{$x|escape}` escapes twice. Use `{raw $x}` for a value
-you have already escaped yourself.
+`auto_escape` HTML-escapes the result of every output tag. A tag whose **last operation** is
+the `escape` modifier (or `e`) with the strategy `html` (the default), `attr`, `href`, `url`
+or `query` written in the template is the exception: its result is printed as the modifier
+returned it, so it is escaped exactly once.
+
+```smarty
+{$text|escape}                                 {* escaped once *}
+{$text|lower|escape:'attr'}                    {* once: escape is the last modifier *}
+<a href="{$link|escape:'href'}">               {* once: & stays &amp; *}
+<a href="/search?q={$text|escape:'query'}">    {* the encoded value as it is *}
+```
+
+The compiler decides it from the expression, never from the value. These are escaped by
+`auto_escape` like any other output, that is twice:
+
+* anything applied after the modifier: another modifier (`{$text|escape|upper}`,
+  `{$text|escape|truncate:20}`), `~` (`{$text|escape ~ $b}`), an operator, `?:`, `??`
+  (`{$a ?? $b|escape}` — the modifier belongs to `$b` only), brackets (`{($text|escape)}`);
+* `escape` called as a function: `{escape($text)}`;
+* a value that went through a variable or a parameter: `{set $x = $text|escape}{$x}`,
+  `{include 'a.tpl' x=$text|escape}` — there `{$x}` is a string like any other;
+* a modifier registered as `escape` or `e` with `addModifier()` that is not the built-in
+  `pbFenom\Modifier::escape`: nothing is known about its result. The built-in registered
+  under another name counts as `escape`.
+
+These five return text that is safe both as HTML text and inside a quoted attribute:
+`html`, `attr` and `href` are HTML-escaped by the modifier itself, and the percent-encoding
+of `url` and `query` leaves no quote, space, `<`, `>` or `&` (their output is the same as
+with the second escape). The strategy name is case-insensitive (`'HTML'`).
+
+`js` and a strategy that is not a plain string in the template (`{$text|escape:$type}`,
+`{$text|escape:"{$type}"}`) are auto-escaped as before. The quotes of a `js` literal are a
+bare `"`: printed as they are, `onclick="f({$text|escape:'js'})"` with
+`a onmouseover=alert(1) x` would close the attribute and add a handler. So under
+`auto_escape` a `js` literal comes out HTML-escaped, which is right in an attribute — the
+browser decodes `&quot;` before running the handler — and wrong inside `<script>`, which
+does not decode entities. There print it with `{raw}` or in `{autoescape false}`:
+
+```smarty
+<b onclick="f({$text|escape:'js'})">                   {* auto_escape: correct as is *}
+<script>var a = {raw $text|escape:'js'};</script>      {* auto_escape: raw in <script> *}
+{autoescape false}
+<script>var a = {$text|escape:'js'};</script>
+{/autoescape}
+```
+
+Without `auto_escape` it is the other way round: in an attribute write
+`{$text|escape:'js'|escape}` — `html` is then the last strategy.
+
+`{raw …}`, `{autoescape false}` and the `:raw` tag option print without auto-escaping as
+before, and `{autoescape true}` / `{escape true}` in a template without `auto_escape`
+follow the rule above. `|unescape` is an ordinary modifier: its result is auto-escaped.
+Before pbFenom 1.3.0 every tag was escaped again, so `{$text|escape}` printed `&amp;amp;`.

@@ -141,12 +141,14 @@ class LoopPropsScopeTest extends TestCase
                 '{foreach $list as $row index=$idx first=$f last=$l}{include "child.tpl"}' . $out . '{break}{/foreach}'
                 . '{include "child.tpl"}' . $out,
                 $leak, '[0,1,0][0,1,0]'),
-            // {continue} skips the end-of-iteration code that advances index= and
-            // first= (a separate bug), so only last= is checked here.
             'continue' => array(
-                '{foreach $list as $row last=$l}{include "child.tpl"}[{$l ? 1 : 0}]{continue}{/foreach}'
-                . '{include "child.tpl"}<{$l ? 1 : 0}>',
-                $leak, '[0][0][1]<1>'),
+                '{foreach $list as $row index=$idx first=$f last=$l}{include "child.tpl"}' . $out . '{continue}{/foreach}'
+                . '{include "child.tpl"}' . $out,
+                $leak, '[0,1,0][1,0,0][2,0,1][3,0,1]'),
+            'continue before the output' => array(
+                '{foreach $list as $row index=$idx first=$f last=$l}{include "child.tpl"}{if $row == "a"}{continue}{/if}'
+                . $out . '{/foreach}{include "child.tpl"}' . $out,
+                $leak, '[1,0,0][2,0,1][3,0,1]'),
             'array element as the index' => array(
                 '{foreach $list as $row index=$meta.idx}[{$meta.idx}]{/foreach}{include "child.tpl"}<{$meta.idx}>',
                 '{set $meta.idx = 99}', '[0][1][2]<3>'),

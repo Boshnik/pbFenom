@@ -166,6 +166,13 @@ its own operand: `{if $a && $b!}` means `$a && isset($b)`.
 {$a!:"some text"} {* instead of {if isset($a) ? $a : "some text"} *}
 ```
 
+Only a variable (`$a`, `$a.b`, `$a->b`, `$a?->b`) is checked with `isset()`/`empty()`, quietly
+when it is missing. Anything else is an expression whose value is checked, and this includes
+a variable after `-`, `!` or `~`: `{-$a!}` and `{-$a is set}` test `-$a !== null`,
+`{-$a is empty}` tests `!-$a`, and `{-$a?}` returns the value of `-$a` the way
+`{$a + 1?}` returns the value of `$a + 1`. To check the variable first, use brackets:
+`{!($a is set)}`.
+
 ### Null coalescing operators
 
 * `$a ?? $b` - returns `$a` if it exists and is not `null`, and `$b` otherwise

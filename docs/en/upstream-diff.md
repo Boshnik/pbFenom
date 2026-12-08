@@ -48,6 +48,7 @@ the normal case: editing chunks is not an administrator-only right.
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
 | `AUTO_RELOAD` after a template edit | throws until the cache is cleared by hand | recompiles |
+| `AUTO_RELOAD` and an edit two levels down (`{import}`, `{extends}`, `{insert}`… of a template that does the same) | not seen: only the direct donor is a dependency | recompiles: dependencies are transitive |
 | two instances, one compile dir | serve each other's artifacts | key covers the registries, accessor code, function whitelist, call filters and source filters |
 | `addModifier()` and other registry changes on a live instance | a template already loaded keeps the old one | the next `fetch()` recompiles |
 | `{for}` tag | fatal: methods deleted in 3.0.0, registration left behind | restored |
@@ -59,6 +60,7 @@ the normal case: editing chunks is not an administrator-only right.
 | `strip` + non-UTF-8 template | the whole output is silently empty | text preserved |
 | `addFunctionSmart()` with a closure | TypeError — strings only | any callable |
 | `{$x\|escape}` when `$x` is null | TypeError — the 3.0.0 typing made an empty variable fatal | escapes to `""`, as before 3.0.0 |
+| `{$x\|escape}` under `auto_escape` | escaped twice: `a&b` → `a&amp;amp;b`, `&` of a link broken | escaped once: a tag that ends in the built-in `\|escape` with `html`, `attr`, `href`, `url` or `query` is not escaped again; `js` and `\|escape:$type` are, as before ([escape](./mods/escape.md#under-auto_escape)) |
 | `getModifier('x')` with one argument | TypeError on its own default | works |
 | recompiled template, opcache without revalidation | no `opcache_invalidate()` — the old opcodes can be served | invalidated after the write |
 | exception inside `{set}`, `{filter}`, a block function | output buffers left open | buffers the render opened are closed |
@@ -82,6 +84,7 @@ the normal case: editing chunks is not an administrator-only right.
 | `{$a + 1 == 2 ? "y" : "n"}`, `{$a && $b == 1 ? "y" : "n"}` | TypeError; prints the value of `&&` | the ternary tests the whole condition, as in PHP ([operators](./operators.md#ternary-operators)) |
 | `{"a" ~= "b"}` | ParseError written to the compile directory | `CompileException` |
 | `{++$a}` under `FORCE_VERIFY` | `Unexpected token '++'` | works |
+| `{$a = 1}`, `{$a += 1}`, `{$a[] = 1}` under `FORCE_VERIFY` | `Unexpected token '='` | works |
 | `{$a 1e5}` | "Undefined constant" at render time | `CompileException` |
 | `hello {` / `{*}hello` | ValueError / `{*}` silently swallowed | "Unclosed tag" / "Unclosed comment block" |
 | `{ignore}a {* b *} c{/ignore}` | `a  c` | `a {* b *} c`: the body is copied up to `{/ignore}` |
@@ -179,6 +182,8 @@ accessors, the BSD-3-Clause license.
 * a `Tokenizer` subclass overriding `is()`, `get()` and the like needs their new variadic
   signatures, a `Template` subclass overriding `parseTerm()` its fourth parameter, and a
   custom tag that reads a variable through `?->` must use `parseReadVariable()`;
+* a variable after a unary operator cannot be assigned to: `{-$a = 5}` is a
+  `CompileException`, write `{-($a = 5)}`;
 * some templates print something else, because the old output was a bug: a ternary after
   arithmetic, a comparison, `&&` or `||` tests the whole condition; `in` no longer finds a
   float or a bool among the keys; `is odd`/`is even` cast to an integer; `is iterable` is
@@ -186,6 +191,9 @@ accessors, the BSD-3-Clause license.
   `|date_format` prints `%%` as `%`; comments inside `{ignore}` are printed; a nested
   template no longer changes `{foreach}` `index=`/`first=`/`last=`; a smart function's
   skipped nullable parameter gets `null`; text filters no longer receive empty strings;
+  `{-$a?}` prints the value of `-$a`, like `{$a + 1?}`; `{continue}` advances `index=` and
+  `first=` of `{foreach}` and `{for}`; under `auto_escape` a tag that ends in `|escape`
+  (not `js`, not a strategy in a variable) is escaped once;
 * the cache format is 4: everything is recompiled once, `clearAllCompiles()` removes the
   old files.
 

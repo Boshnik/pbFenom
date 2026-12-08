@@ -152,10 +152,10 @@ class EscapeHrefTest extends TestCase
     }
 
     /**
-     * auto_escape HTML-escapes the tag's result once more, so an explicit escape
-     * modifier — href included — is escaped twice (the same as {$x|escape}). A rejected
-     * URL is '' either way, so this is never unsafe; `&` in an accepted one becomes
-     * `&amp;amp;`. {raw ...} or {autoescape false} gives the single escape.
+     * Under auto_escape a tag whose last operation is |escape:'href' is not escaped a
+     * second time (F6, see AutoEscapeExplicitTest): the same single escape as {raw ...}
+     * and {autoescape false}. Before 1.3.0 `&` in an accepted URL became `&amp;amp;`.
+     * Something after the modifier is auto-escaped again. A rejected URL is '' either way.
      */
     public function testUnderAutoEscape()
     {
@@ -174,10 +174,15 @@ class EscapeHrefTest extends TestCase
             '<a href=""><a href="">',
             $this->fenom->compileCode('<a href="{raw $bad|escape:"href"}"><a href="{$bad|escape:"href"}">')->fetch($vars)
         );
-        // documented limitation: escaped twice
+        // escaped once
         $this->assertSame(
-            '<a href="https://a.ru/?x=1&amp;amp;y=2">',
+            '<a href="https://a.ru/?x=1&amp;y=2">',
             $this->fenom->compileCode('<a href="{$url|escape:"href"}">')->fetch($vars)
+        );
+        // the modifier is not the last operation: auto-escaped again
+        $this->assertSame(
+            '<a href="https://a.ru/?x=1&amp;amp;y=2#top">',
+            $this->fenom->compileCode('<a href="{$url|escape:"href" ~ "#top"}">')->fetch($vars)
         );
     }
 }

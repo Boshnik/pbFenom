@@ -169,6 +169,19 @@ class Template extends Render
     private int $_extra_options = 0;
 
     /**
+     * The compiled strategy argument of |escape whose result needs no auto_escape: a plain
+     * string literal, any case, as Modifier::escape() lower-cases it
+     */
+    private const SAFE_ESCAPE_STRATEGY = '~^([\'"])(?:html|attr|href|url|query)\1$~iD';
+
+    /**
+     * @var string|null the code of the last |modifier call compiled to the built-in
+     *      Modifier::escape with a strategy from SAFE_ESCAPE_STRATEGY, see
+     *      parseOneModifier() and outExpr()
+     */
+    private ?string $_escape_call = null;
+
+    /**
      * @param pbFenom $fenom Template storage
      * @param int $options
      * @param Template $parent
@@ -673,12 +686,21 @@ class Template extends Render
     }
 
     /**
-     * Add depends
+     * Add depends: the template itself and, transitively, every template it depends on.
+     * $tpl is compiled by now ({import}, {use}, {insert}, a parent of {extends}, an
+     * {include} under FORCE_INCLUDE), so its own list already holds what it compiled in
+     * from further templates; without them an edit two levels down was never seen under
+     * AUTO_RELOAD. Keyed by scheme and name, so a template reached twice is listed once.
      * @param Render $tpl
      */
     public function addDepend(Render $tpl)
     {
         $this->_depends[$tpl->getScm()][$tpl->getBaseName()] = $tpl->getTime();
+        if ($tpl !== $this) {
+            foreach ($tpl->getDepends() as $scm => $templates) {
+                $this->_depends[$scm] = ($this->_depends[$scm] ?? []) + $templates;
+            }
+        }
     }
 
     /**
@@ -708,6 +730,29 @@ class Template extends Render
         } else {
             return "echo $data;";
         }
+    }
+
+    /**
+     * Output the expression of a tag: {$a}, {$a|upper}, {func($a)}.
+     *
+     * auto_escape is left out only when the last operation of the whole expression is
+     * the built-in Modifier::escape applied as a modifier with a strategy written in the
+     * template and safe in HTML text and in a quoted attribute alike — the default html,
+     * attr, href, url, query ({$a|escape}, {$a|lower|e:'href'}). The expression's code is
+     * then the very call parseOneModifier() compiled, so nothing — another modifier, ~, an
+     * operator, ?:, ??, brackets — touches the modifier's result, and escaping it again
+     * only broke it (`&amp;amp;`). js and a strategy in a variable stay under auto_escape:
+     * a JS literal's bare quotes would close a quoted attribute. Decided here, at compile
+     * time, from how the expression was built; the value is never inspected.
+     *
+     * @param Tokenizer $tokens
+     * @return string
+     */
+    private function outExpr(Tokenizer $tokens): string
+    {
+        $this->_escape_call = null;
+        $code = $this->parseExpr($tokens);
+        return $this->out($code, $code === $this->_escape_call ? false : null);
     }
 
     /**
@@ -779,7 +824,7 @@ class Template extends Render
             } elseif ($tokens->is('/')) {
                 return $this->parseEndTag($tokens);
             } else {
-                return $this->out($this->parseExpr($tokens));
+                return $this->outExpr($tokens);
             }
         } catch (InvalidUsageException $e) {
             throw new CompileException($e->getMessage() . " in {$this->_name} line {$this->_line}", 0, E_ERROR, $this->_name, $this->_line, $e);
@@ -834,7 +879,7 @@ class Template extends Render
         if ($tokens->is("(", T_DOUBLE_COLON, "\\") && !$tokens->isWhiteSpaced()) {
             // just invoke function or static method
             $tokens->back();
-            return $this->out($this->parseExpr($tokens));
+            return $this->outExpr($tokens);
         } elseif ($tokens->is('.')) {
             $name = $tokens->skip()->get(Tokenizer::MACRO_STRING);
             if ($action !== "macro") {
@@ -890,6 +935,7 @@ class Template extends Render
      * @param Tokenizer $tokens
      * @param bool $is_var
      * @return string
+     * @phpstan-impure moves the tokenizer and records the last |escape call (outExpr())
      */
     public function parseExpr(Tokenizer $tokens, ?bool &$is_var = false): string
     {
@@ -1074,6 +1120,11 @@ class Template extends Render
                 if (!isset($code)) {
                     $code = $this->parseReadVariable($tokens, null, $nullsafe);
                 }
+                // a writable accessor (ACCESSOR_VAR, ACCESSOR_PROPERTY) comes here with $is_var
+                // set. Only the plain path is a variable: isset() of a call, of ++/--, of the
+                // FORCE_VERIFY wrapper or after a unary operator ({-$a is set}) is a fatal
+                // error of PHP when it loads the compiled template
+                $is_var = false;
                 if ($this->isMethodCallNext($tokens)) {
                     if ($this->_options & pbFenom::DENY_METHODS) {
                         throw new \LogicException("Forbidden to call methods");
@@ -1091,6 +1142,11 @@ class Template extends Render
                     } else {
                         $code = $unary . $code . $tokens->getAndNext();
                     }
+                } elseif ($unary === '' && $this->isAssignmentNext($tokens)) {
+                    // the target of an assignment ({$a = 1}, {$a.b += 1}, {$a[] = 1},
+                    // {$a ~= "x"}) is written, not read: no FORCE_VERIFY wrapper, which
+                    // is not a variable and made every assignment "Unexpected token '='"
+                    $is_var = true;
                 } else {
                     if ($this->_options & pbFenom::FORCE_VERIFY) {
                         $nullsafe = false;
@@ -1100,7 +1156,7 @@ class Template extends Render
                         $nullsafe = $unary === '';
                         $code     = $unary . $code;
                     } else {
-                        $is_var = true;
+                        $is_var = $unary === '';
                         $code   = $unary . $code;
                     }
                 }
@@ -1202,6 +1258,20 @@ class Template extends Render
     private function isModifierNext(Tokenizer $tokens): bool
     {
         return $tokens->is('|') && $tokens->isNext(Tokenizer::MACRO_STRING, '\\');
+    }
+
+    /**
+     * Whether the current token starts an assignment to the variable before it:
+     * =, +=, …, ??=, [] = or ~=, see parseExpr().
+     *
+     * @param Tokenizer $tokens
+     * @return bool
+     */
+    private function isAssignmentNext(Tokenizer $tokens): bool
+    {
+        return $tokens->is(Tokenizer::MACRO_EQUALS)
+            || ($tokens->is('[') && $tokens->isNext(']'))
+            || ($tokens->is('~') && $tokens->isNext('='));
     }
 
     /**
@@ -1831,6 +1901,7 @@ class Template extends Render
     private function parseOneModifier(Tokenizer $tokens, string $value): string
     {
         $modifier = $tokens->getNext(Tokenizer::MACRO_STRING);
+        $escape   = false;
         if ($tokens->isNext(T_DOUBLE_COLON, "\\")) {
             $mods = $this->parseStatic($tokens);
         } else {
@@ -1838,6 +1909,9 @@ class Template extends Render
             if (!$mods) {
                 throw new CompileException("Modifier " . $tokens->current() . " not found");
             }
+            // the built-in function, under whatever name: an addModifier('escape', …) of
+            // something else returns whatever it likes and stays under auto_escape
+            $escape = is_string($mods) && strcasecmp(ltrim($mods, '\\'), 'pbFenom\Modifier::escape') === 0;
             $tokens->next();
         }
 
@@ -1859,6 +1933,14 @@ class Template extends Render
             $value = $mods . $value . ', ' . implode(", ", $args) . ')';
         } else {
             $value = $mods . $value . ')';
+        }
+        // only a strategy known here whose result is safe both as HTML text and inside a
+        // quoted attribute: html, attr, href (htmlspecialchars()) and url, query
+        // (percent-encoding leaves no quote, space, <, > or &). Not js: the quotes of its
+        // literal are a bare `"`, so onclick="f({$x|escape:'js'})" needs the HTML escape of
+        // auto_escape. Not a strategy in a variable, an expression or a string with {$…}.
+        if ($escape && (!$args || preg_match(self::SAFE_ESCAPE_STRATEGY, $args[0]))) {
+            $this->_escape_call = $value;
         }
         return $value;
     }

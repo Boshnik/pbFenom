@@ -229,15 +229,17 @@ class ExprOperatorsTest extends TestCase
     }
 
     /**
-     * An inline assignment ends the condition too. FORCE_VERIFY does not allow inline
-     * assignments at all (the target is not a plain variable there), so no variant for it.
+     * An inline assignment ends the condition too, FORCE_VERIFY included (before 1.3.0
+     * every inline assignment was "Unexpected token '='" there).
      */
     public function testTernaryAfterInlineAssignment()
     {
-        $this->assertClean('{$r = $a + 1 == 2 ? "y" : "n"}|{$r}', ['a' => 1], 'y|y');
-        $this->assertClean('{$r += $a * 2 > 5 ? 1 : 2}|{$r}', ['a' => 3, 'r' => 10], '11|11');
-        $this->assertClean('{$r ~= $a + 1 == 2 ? "y" : "n"}|{$r}', ['a' => 1, 'r' => 'x'], 'xy|xy');
-        $this->assertClean('{$r ??= $a > 1 ? "y" : "n"}|{$r}', ['a' => 2], 'y|y');
+        foreach ([0, pbFenom::FORCE_VERIFY] as $options) {
+            $this->assertClean('{$r = $a + 1 == 2 ? "y" : "n"}|{$r}', ['a' => 1], 'y|y', $options);
+            $this->assertClean('{$r += $a * 2 > 5 ? 1 : 2}|{$r}', ['a' => 3, 'r' => 10], '11|11', $options);
+            $this->assertClean('{$r ~= $a + 1 == 2 ? "y" : "n"}|{$r}', ['a' => 1, 'r' => 'x'], 'xy|xy', $options);
+            $this->assertClean('{$r ??= $a > 1 ? "y" : "n"}|{$r}', ['a' => 2], 'y|y', $options);
+        }
     }
 
     /**
