@@ -271,15 +271,6 @@ class NullsafeOperatorTest extends TestCase
         );
     }
 
-    /**
-     * {for $i = …} does not compile under FORCE_VERIFY at all, ?-> or not ("Unexpected
-     * token '='": the counter is read through isset() and stops being a variable).
-     */
-    private static function isForUnderForceVerify(string $code): bool
-    {
-        return str_starts_with($code, '{for $i ');
-    }
-
     private static function checkVars(?object $a): array
     {
         return array('a' => $a, 'm' => array('x' => 'X', 'v' => 'V'));
@@ -312,9 +303,6 @@ class NullsafeOperatorTest extends TestCase
     {
         $this->tpl('nullsafe_inc.tpl', '[{$p}]');
         foreach (array(0, pbFenom::FORCE_VERIFY, pbFenom::DENY_METHODS, pbFenom::FORCE_VERIFY | pbFenom::DENY_METHODS) as $options) {
-            if (($options & pbFenom::FORCE_VERIFY) && self::isForUnderForceVerify($code)) {
-                continue;
-            }
             $this->exec($code, self::checkVars(null), $null, $options);
             $this->exec($code, self::checkVars(self::filled()), $set, $options);
             $this->exec($code, self::checkVars(self::hollow()), $unset, $options);
@@ -332,9 +320,6 @@ class NullsafeOperatorTest extends TestCase
         $this->tpl('nullsafe_inc.tpl', '[{$p}]');
         $this->tpl('nullsafe_read.tpl', $code);
         foreach (array(0, pbFenom::FORCE_VERIFY) as $options) {
-            if (($options & pbFenom::FORCE_VERIFY) && self::isForUnderForceVerify($code)) {
-                continue;
-            }
             $this->fenom->setOptions($options);
             $this->assertSame($null, $this->fenom->fetch('nullsafe_read.tpl', self::checkVars(null)));
             $this->assertSame($set, $this->fenom->fetch('nullsafe_read.tpl', self::checkVars(self::filled())));
@@ -428,9 +413,7 @@ class NullsafeOperatorTest extends TestCase
     public function testWriteIsACompileError(string $code, string $message)
     {
         foreach (array(0, pbFenom::FORCE_VERIFY, pbFenom::DENY_METHODS) as $options) {
-            $expected = (($options & pbFenom::FORCE_VERIFY) && self::isForUnderForceVerify($code))
-                ? "Unexpected token '='" : $message;
-            $this->execError($code, CompileException::class, $expected, $options);
+            $this->execError($code, CompileException::class, $message, $options);
         }
     }
 

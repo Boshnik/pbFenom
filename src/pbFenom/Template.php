@@ -1096,6 +1096,11 @@ class Template extends Render
                     } else {
                         $code = $unary . $code . $tokens->getAndNext();
                     }
+                } elseif ($unary === '' && $this->isAssignmentNext($tokens)) {
+                    // the target of an assignment ({$a = 1}, {$a.b += 1}, {$a[] = 1},
+                    // {$a ~= "x"}) is written, not read: no FORCE_VERIFY wrapper, which
+                    // is not a variable and made every assignment "Unexpected token '='"
+                    $is_var = true;
                 } else {
                     if ($this->_options & pbFenom::FORCE_VERIFY) {
                         $nullsafe = false;
@@ -1207,6 +1212,20 @@ class Template extends Render
     private function isModifierNext(Tokenizer $tokens): bool
     {
         return $tokens->is('|') && $tokens->isNext(Tokenizer::MACRO_STRING, '\\');
+    }
+
+    /**
+     * Whether the current token starts an assignment to the variable before it:
+     * =, +=, …, ??=, [] = or ~=, see parseExpr().
+     *
+     * @param Tokenizer $tokens
+     * @return bool
+     */
+    private function isAssignmentNext(Tokenizer $tokens): bool
+    {
+        return $tokens->is(Tokenizer::MACRO_EQUALS)
+            || ($tokens->is('[') && $tokens->isNext(']'))
+            || ($tokens->is('~') && $tokens->isNext('='));
     }
 
     /**

@@ -82,6 +82,7 @@ the normal case: editing chunks is not an administrator-only right.
 | `{$a + 1 == 2 ? "y" : "n"}`, `{$a && $b == 1 ? "y" : "n"}` | TypeError; prints the value of `&&` | the ternary tests the whole condition, as in PHP ([operators](./operators.md#ternary-operators)) |
 | `{"a" ~= "b"}` | ParseError written to the compile directory | `CompileException` |
 | `{++$a}` under `FORCE_VERIFY` | `Unexpected token '++'` | works |
+| `{$a = 1}`, `{$a += 1}`, `{$a[] = 1}` under `FORCE_VERIFY` | `Unexpected token '='` | works |
 | `{$a 1e5}` | "Undefined constant" at render time | `CompileException` |
 | `hello {` / `{*}hello` | ValueError / `{*}` silently swallowed | "Unclosed tag" / "Unclosed comment block" |
 | `{ignore}a {* b *} c{/ignore}` | `a  c` | `a {* b *} c`: the body is copied up to `{/ignore}` |

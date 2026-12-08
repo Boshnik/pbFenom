@@ -259,6 +259,16 @@ Fixed
   (PHP's `-($a = 5)`), `{!$a += 1}` are a `CompileException` ("Unexpected token '='"), as
   they were under `force_verify`; write `{-($a = 5)}`. `{for -$i = 1 to=3}` compiled to an
   endless loop and is a `CompileException` too.
+- Under `force_verify` the target of a write was read like any variable, through
+  `(isset($a) ? $a : null)`, and stopped being a variable: `{for $i = 1 to=3}` was a
+  `CompileException` ("Unexpected token '='") with any parameters, and so was every inline
+  assignment: `{$a = 1}`, `{$a.b += 1}`, `{$a ~= "x"}`, `{$a ??= 1}`, `{$a[] = 1}`,
+  `{if $a = …}`, `{strlen($a = …)}`. The counter of `{for}` is parsed like the target of
+  `{set}` now, and the variable on the left of an assignment is written as it is; what is read
+  (the right side, the bounds and the step of `{for}`) is still verified, quietly on a missing
+  variable. A compound assignment to a missing variable (`{$a += 1}`, `{$a ~= "x"}`) gives
+  PHP's "Undefined array key" warning, as `{set $a += 1}` always did. A write through `?->`
+  and after a unary operator stays a `CompileException`.
 
 Changed
 

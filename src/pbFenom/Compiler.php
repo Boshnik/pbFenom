@@ -306,8 +306,16 @@ class Compiler
         $scope["after"] = $before = $body = array();
         $i              = array('', '');
         $c              = "";
-        $var            = $scope->tpl->parseTerm($tokens, $is_var);
-        if (!$is_var) {
+        // the counter is assigned to, so it is parsed like the target of {set}: as an
+        // expression it got the FORCE_VERIFY wrapper, (isset($i) ? $i : null) = 1
+        if ($tokens->is(T_VARIABLE)) {
+            $var = $scope->tpl->parseVariable($tokens);
+        } elseif ($tokens->is('$')) {
+            $var = $scope->tpl->parseAccessor($tokens, $is_var);
+            if (!$is_var) {
+                throw new UnexpectedTokenException($tokens);
+            }
+        } else {
             throw new UnexpectedTokenException($tokens);
         }
         $tokens->get("=");

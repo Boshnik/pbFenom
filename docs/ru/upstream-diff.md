@@ -83,6 +83,7 @@ pbFenom — форк [fenom/fenom](https://github.com/fenom-template/fenom) **3.
 | `{$a + 1 == 2 ? "y" : "n"}`, `{$a && $b == 1 ? "y" : "n"}` | TypeError; выводит значение `&&` | тернарный оператор проверяет всё условие, как в PHP ([операторы](./operators.md#тернарные-операторы)) |
 | `{"a" ~= "b"}` | ParseError, записанный в каталог компиляции | `CompileException` |
 | `{++$a}` при `FORCE_VERIFY` | `Unexpected token '++'` | работает |
+| `{$a = 1}`, `{$a += 1}`, `{$a[] = 1}` при `FORCE_VERIFY` | `Unexpected token '='` | работает |
 | `{$a 1e5}` | «Undefined constant» при рендере | `CompileException` |
 | `hello {` / `{*}hello` | ValueError / `{*}` молча пропадает | «Unclosed tag» / «Unclosed comment block» |
 | `{ignore}a {* b *} c{/ignore}` | `a  c` | `a {* b *} c`: тело копируется до `{/ignore}` |
