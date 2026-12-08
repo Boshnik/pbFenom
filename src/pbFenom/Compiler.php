@@ -286,6 +286,9 @@ class Compiler
         $tokens->next();
         $val = $scope->tpl->parseExpr($tokens);
         $p   = $scope->tpl->parseParams($tokens, $p);
+        if ($p["to"] === false) {
+            throw new InvalidUsageException("Tag {for} requires the 'to' parameter");
+        }
 
         if (is_numeric($p["step"])) {
             if ($p["step"] > 0) {

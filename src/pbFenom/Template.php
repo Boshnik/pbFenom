@@ -35,6 +35,12 @@ class Template extends Render
     const COMPILE_STAGE_POST_FILTERED = 5;
 
     /**
+     * How many '}' the compiler tries as the end of one tag whose string is still open
+     * before it gives up with "Unclosed string in tag". Each try tokenizes the tag again.
+     */
+    const MAX_TAG_END_ATTEMPTS = 1000;
+
+    /**
      * Disable array parser.
      */
     const DENY_ARRAY = 1;
@@ -258,8 +264,12 @@ class Template extends Render
                     break;
                 default:
                     $this->_appendText(substr($this->_src, $pos, $start - $pos));
-                    $end = $start + 1;
+                    $end      = $start + 1;
+                    $attempts = 0;
                     do {
+                        if (++$attempts > self::MAX_TAG_END_ATTEMPTS) {
+                            throw new CompileException("Unclosed string in tag in line {$this->_line} (not closed within " . self::MAX_TAG_END_ATTEMPTS . " '}')", 0, 1, $this->_name, $this->_line);
+                        }
                         $need_more = false;
                         $end       = strpos($this->_src, '}', $end + 1); // search close-symbol of the tag
                         if ($end === false) { // if unexpected end of template

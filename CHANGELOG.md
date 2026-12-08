@@ -126,6 +126,18 @@ Fixed
   `Modifier::upper()` / `Modifier::lower()` on `mb_strtoupper()` / `mb_strtolower()` in
   `pbFenom::$charset`, and print `ПРИВЕТ МИР` / `привет мир`. `null` prints an empty
   string without the `Passing null to parameter #1` deprecation. ASCII output is the same.
+- `{for $i=1}` without `to=` is a `CompileException` ("Tag {for} requires the 'to'
+  parameter") instead of compiling into invalid PHP: the broken artifact was written to
+  the compile directory and every render failed with a `ParseError`. Nothing is written
+  now; `{for $i=1 to=3}` prints `123` as before.
+- A tag with an unclosed string no longer takes quadratic time to fail. While a string in
+  the tag is still open, the compiler takes the next `}` as the end of the tag and
+  tokenizes it again, so `{"` followed by 100 000 `}` took about 11 seconds (our machine)
+  before reporting `Unclosed tag`. It now gives up after
+  `Template::MAX_TAG_END_ATTEMPTS` (1000) tries with
+  `Unclosed string in tag in line N (not closed within 1000 '}')`, in a few
+  milliseconds. A `}` inside a string still works as before
+  (`{fx data='{"a":{"b":{}}}'}`), up to 999 of them in one tag.
 
 Changed
 
