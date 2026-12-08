@@ -290,6 +290,20 @@ Fixed
   (`scm:`), each template once; `{$.tpl.depends}` and `Render::getDepends()` list them too.
   `{include}` without `force_include` and `{$.fetch()}` stay run-time calls that check the
   included template when it renders. Artifacts keep their format.
+- A change of `pbFenom::$charset` or `default_charset` did not reach a template the
+  instance had already loaded: the signature noticed it, but `getTemplate()` kept serving
+  the template from memory, so `{$a}` under `auto_escape` escaped in the old charset until
+  `flush()`. A change of `pbFenom\Accessor::$vars` (the PHP code `{$.get}`, `{$.server}`…
+  compile to) was not noticed at all: instances before and after it shared an artifact, and
+  an entry removed from the table kept compiling from the cache. The table is now part of
+  the cache signature, and `getTemplate()` compares the three values with those its
+  memoised signature and in-memory cache belong to: a change drops both, so the next
+  `fetch()` compiles the template under the new value, or loads the artifact compiled under
+  it earlier. The limits `$max_template_depth`, `$max_compiled_size` and `$filename_length`
+  stay out of the signature: they guard the compilation (or shape the filename), a template
+  that compiles under one limit compiles to the same code under another, and the depth of
+  `{include}` is checked against the current value when it renders. Compiled filenames
+  change once.
 
 Changed
 

@@ -46,8 +46,8 @@ replaced by its sha1, and a compile ID longer than 197 bytes is refused with
 `InvalidArgumentException`.
 
 You rarely need it — the cache key already includes a fingerprint of the registered
-modifiers, tags, accessors, tests, function whitelist, call filters, source filters and the
-charset (see `getSignature()` below). A closure filter counts there only as "a closure", so
+modifiers, tags, accessors, tests, function whitelist, call filters, source filters, the
+charset and the `pbFenom\Accessor::$vars` table (see `getSignature()` below). A closure filter counts there only as "a closure", so
 two instances that differ only in *which* closure filters they added need different compile
 ids or directories.
 
@@ -331,7 +331,8 @@ modifiers; `unescape` does not depend on it. Output escaping writes the charset 
 compiled template when it differs from PHP's `default_charset`, while the modifiers read
 it at render time. The charset, and whether it matches `default_charset`, are part of the
 [cache signature](#cache-signature), so after a change templates are compiled again
-under new file names.
+under new file names, templates an instance has already loaded included: the next `fetch()`
+sees the change.
 
 ## Extends
 
@@ -369,7 +370,8 @@ tags; each accessor's string callback, or the PHP code and parser of an
 `setAllowedFunctions()`, `removeAllowedFunctions()`); the
 `allowAccessors()` whitelist; the `addCallFilter()` patterns; the
 [source filters](#callbacks-and-filters), in the order they were added; the charset and
-whether it matches `default_charset`; and the cache format version. It is folded into every compiled
+whether it matches `default_charset`; the `pbFenom\Accessor::$vars` table, the PHP code
+`{$.get}`, `{$.server}` and the like compile to; and the cache format version. It is folded into every compiled
 filename, so two differently configured instances can safely share one compile directory,
 while identically configured ones share artifacts whatever order they registered things
 in. Closure callables are replaced by a marker on purpose — they compile to a runtime
@@ -377,12 +379,15 @@ in. Closure callables are replaced by a marker on purpose — they compile to a 
 destabilise the key between processes. Other objects count by class.
 
 The value is memoised. Every registering method resets it, and a change of
-`pbFenom::$charset` or `default_charset` is picked up on the next call. Resetting it also
+`pbFenom::$charset`, `default_charset` or `pbFenom\Accessor::$vars` is picked up by the next
+`getSignature()` or `fetch()`. Resetting it also
 empties the instance's in-memory template cache (as `flush()` does), so the next `fetch()`
 after `addModifier()`, `addFilter()`, `allowAccessors()` and the like on a live instance
 uses the new configuration; a `Render` you already hold keeps the code it was compiled
 with. Tags and modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not
-part of it.
+part of it, nor are the limits `$max_template_depth`, `$max_compiled_size` and
+`$filename_length`: they guard the compilation, and a template compiles to the same code
+under any of them (the depth of `{include}` is checked at render time anyway).
 
 ### Callbacks and filters
 
