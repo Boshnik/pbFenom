@@ -68,6 +68,7 @@ Operators
 * `$a ^= $b` - assignment with bitwise xor
 * `$a <<= $b` - assignment with left shift
 * `$a >>= $b` - assignment with right shift
+* `$a ??= $b` - assignment if `$a` is missing or `null`, see [null coalescing operators](#null-coalescing-operators)
 
 
 ```smarty
@@ -112,6 +113,44 @@ Operators
 {$a?:"some text"} {* instead of {if empty($a) ? "some text" : $a} *}
 {$a!:"some text"} {* instead of {if isset($a) ? $a : "some text"} *}
 ```
+
+### Null coalescing operators
+
+* `$a ?? $b` - returns `$a` if it exists and is not `null`, and `$b` otherwise
+* `$a ??= $b` - assigns `$b` to `$a` if `$a` is missing or `null`
+
+They work as in PHP. The left operand may be a missing variable or a missing key at any
+depth (`$user.profile.name`) without a PHP notice, also inside `{foreach}` and with
+`force_verify`. Only `null` counts as missing: `0`, `""` and `false` are returned as they
+are (use `?:` to skip empty values too). Several `??` are checked from left to right.
+
+```smarty
+{$user.name ?? "guest"}                {* "guest" if there is no $user, no name key, or it is null *}
+{$title ?? $page.title ?? "Untitled"}  {* the first value that is set *}
+{set $limit ??= 10}                    {* sets $limit only if it is missing or null *}
+```
+
+A modifier belongs to the operand it follows, so in `{$name ?? "guest"|upper}` it applies
+to `"guest"` only, and a found `$name` is output unchanged. Put the expression in
+parentheses to apply the modifier to the result:
+
+```smarty
+{$name ?? "guest"|upper}    {* $name as is, or GUEST *}
+{($name ?? "guest")|upper}  {* $name or "guest", in upper case *}
+```
+
+As in PHP, `??` ranks below arithmetic, comparison, `&&` and `||`, so
+`{if $count ?? 0 > 5}` means `$count ?? (0 > 5)`. Use parentheses:
+
+```smarty
+{if ($count ?? 0) > 5} many {/if}
+```
+
+A ternary operator after `??` tests the whole `??` expression, as in PHP:
+`{$a ?? $b ?: "empty"}` outputs `"empty"` when `$a ?? $b` is empty, even if `$a` is set to `0`.
+
+Only the operand itself is checked quietly. A dynamic key is read as usual, so in
+`{$list[$key] ?? "none"}` a missing `$key` still raises a notice.
 
 ### Test operator
 

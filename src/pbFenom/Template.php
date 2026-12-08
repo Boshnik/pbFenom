@@ -780,12 +780,24 @@ class Template extends Render
         $var  = false; // last term was: true - variable, false - mixed
         $op   = false; // last exp was operator
         $cond = false; // was comparison operator
+        $coalesce = false; // was ?? since $start
+        $start = 0; // first item after the last operator PHP ranks below a ternary
         while ($tokens->valid()) {
             // parse term
             $term = $this->parseTerm($tokens, $var, -1); // term of the expression
             if ($term !== "") {
                 if ($tokens->is('?', '!')) {
-                    if ($cond) {
+                    if ($coalesce) {
+                        // PHP ranks ?? above a ternary: {$a ?? $b ?: "c"} tests ($a ?? $b), not $b.
+                        // A ternary tests a plain variable without a notice, so a
+                        // trailing one stays quiet too: ($a ?? $b ?? null)
+                        if ($var) {
+                            $term .= ' ?? null';
+                        }
+                        $term = '(' . implode(' ', array_splice($exp, $start)) . ' ' . $term . ')';
+                        $coalesce = false;
+                        $var  = false;
+                    } elseif ($cond) {
                         $term = array_pop($exp) . ' ' . $term;
                         $term = '(' . array_pop($exp) . ' ' . $term . ')';
                         $var  = false;
@@ -811,8 +823,15 @@ class Template extends Render
                 } elseif ($tokens->is(Tokenizer::MACRO_BOOLEAN)) {
                     $cond = false;
                 }
+                if ($tokens->is(T_LOGICAL_AND, T_LOGICAL_OR, T_LOGICAL_XOR)) {
+                    $coalesce = false;
+                    $start = count($exp) + 1;
+                }
                 $op = $tokens->getAndNext();
-            } elseif ($tokens->is(Tokenizer::MACRO_EQUALS, '[')) { // assignment operator: $a = 4, $a += 3, ...
+            } elseif ($tokens->is(T_COALESCE)) { // null coalescing: $a ?? $b, PHP itself applies associativity and precedence
+                $coalesce = true;
+                $op = $tokens->getAndNext();
+            } elseif ($tokens->is(Tokenizer::MACRO_EQUALS, '[')) { // assignment operator: $a = 4, $a += 3, $a ??= 5, ...
                 if (!$var) {
                     break;
                 }
@@ -821,6 +840,8 @@ class Template extends Render
                     $tokens->need(']')->next()->need('=')->next();
                     $op = '[]=';
                 }
+                $coalesce = false;
+                $start = count($exp) + 1;
             } elseif ($tokens->is(T_STRING)) { // test or containment operator: $a in $b, $a is set, ...
                 if (!$exp) {
                     break;
@@ -839,6 +860,8 @@ class Template extends Render
                 if ($tokens->isNext('=')) { // ~=
                     $exp[] = ".=";
                     $tokens->next()->next();
+                    $coalesce = false;
+                    $start = count($exp);
                 } else {
                     $concat = array(array_pop($exp));
 

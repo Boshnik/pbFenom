@@ -56,6 +56,17 @@ Security
   `['<b>x</b>']` unescaped.
 - `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
 
+Added
+
+- The null coalescing operators `??` and `??=` with PHP's semantics:
+  `{$user.name ?? "guest"}`, `{$a ?? $b ?? "c"}`, `{set $limit ??= 10}`. They used to
+  fail with `Unexpected token '??'`. The left operand may be a missing variable or key at
+  any depth, a `{foreach}` variable included, without a PHP notice, with or without
+  `force_verify`. Precedence and associativity are PHP's, so `{$count ?? 0 > 5}` is
+  `$count ?? (0 > 5)`; a modifier binds to the operand it follows, so
+  `{$name ?? "guest"|upper}` upper-cases only `"guest"`; and a `?:`, `!:`, `?` or `!`
+  after `??` tests the whole `??` expression, as PHP's `?:` does. See `docs/*/operators.md`.
+
 Fixed
 
 - Under `auto_escape`, `{$n}` with `$n === null` prints an empty string without the

@@ -138,7 +138,7 @@ class Tokenizer
             \T_AND_EQUAL   => 1, \T_DIV_EQUAL   => 1, \T_MINUS_EQUAL => 1,
             \T_MOD_EQUAL   => 1, \T_MUL_EQUAL   => 1, \T_OR_EQUAL    => 1,
             \T_PLUS_EQUAL  => 1, \T_SL_EQUAL    => 1, \T_SR_EQUAL    => 1,
-            \T_XOR_EQUAL   => 1, '='            => 1,
+            \T_XOR_EQUAL   => 1, \T_COALESCE_EQUAL => 1, '=' => 1,
         ],
         self::MACRO_SCALAR  => [
             \T_LNUMBER                  => 1,
