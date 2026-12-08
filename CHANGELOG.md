@@ -10,6 +10,14 @@ Security
   `disable_*` option on, through `compileCode()` and through files alike. The placeholder
   now carries an MD5 of the name, and placeholders that never met a parent block are
   removed from the artifact instead of being left behind as comments.
+- Template names no longer reach the compiled PHP unescaped. The artifact header
+  `/** pbFenom template 'NAME' compiled at ... */` let a name containing `*/` run code
+  when the artifact was loaded, and a dynamic `{extends $parent}` pasted the names of the
+  chain between bare quotes, so a name like `c'.strval(touch('/tmp/flag')).'` ran too.
+  Either needs only control over a name, which a custom provider serving templates from a
+  database hands to whoever edits the rows. The header no longer carries the name (it
+  stays in the artifact's properties, written with `var_export()`), and the `{extends}`
+  list is built with `var_export()`.
 - `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
 
 ## pbFenom 1.1.0

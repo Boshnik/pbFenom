@@ -475,7 +475,9 @@ class Template extends Render
     {
         $before = $this->_before ? implode("\n", $this->_before) . "\n" : "";
         return "<?php \n" .
-        "/** pbFenom template '" . $this->_name . "' compiled at " . date('Y-m-d H:i:s') . " */\n" .
+        // no template name here: a name with `*/` would close the comment and run as PHP;
+        // the name is in the properties below, through var_export()
+        "/** pbFenom template compiled at " . date('Y-m-d H:i:s') . " */\n" .
         $before . // some code 'before' template
         "return new pbFenom\\Render(\$fenom, " . $this->_getClosureSource() . ", array(\n" .
         "\t'options' => {$this->_options},\n" .

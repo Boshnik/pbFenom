@@ -595,8 +595,11 @@ class Compiler
             if (!$tpl->ext_stack) {
                 $tpl->ext_stack[] = $tpl->getName();
             }
-            foreach ($tpl->ext_stack as &$t) {
-                $stack[] = "'$t'";
+            // template names are data (a custom provider may take them from a database):
+            // pasting them between quotes let `'` break out of the literal
+            $stack = array();
+            foreach ($tpl->ext_stack as $t) {
+                $stack[] = var_export($t, true);
             }
             $stack[] = $tpl->dynamic_extends;
             $body    = '<?php $tpl->getStorage()->display(array(' . implode(', ', $stack) . '), $var); ?>';
