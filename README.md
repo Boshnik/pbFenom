@@ -176,7 +176,7 @@ without `func_get_args()` and token caching), 10 000 `|date_format` calls 16.5 -
 composer install && vendor/bin/phpunit
 ```
 
-2944 tests, 7990 assertions in the last full run (pbFenom 1.3.0, also under
+3402 tests, 9592 assertions in the last full run (pbFenom 1.3.0, also under
 `umask 0000`); PHPStan level 5 with an empty baseline:
 
 ```

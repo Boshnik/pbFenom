@@ -1831,7 +1831,12 @@ class Template extends Render
                     // NB: this is spliced into a double-quoted PHP string literal, where
                     // PHP's own interpolation resolves it — a local alias would render as
                     // "Array". Always use the canonical $var[...] form here.
-                    $_str .= '$var["' . substr($tokens->current(), 1) . '"]';
+                    $var = '$var["' . substr($tokens->current(), 1) . '"]';
+                    if ($this->_options & pbFenom::FORCE_VERIFY) {
+                        $_str .= '(isset(' . $var . ') ? ' . $var . ' : null)';
+                    } else {
+                        $_str .= $var;
+                    }
                     $tokens->next();
                     if ($tokens->is($stop)) {
                         $tokens->skip();
@@ -1900,19 +1905,25 @@ class Template extends Render
      */
     private function parseOneModifier(Tokenizer $tokens, string $value): string
     {
-        $modifier = $tokens->getNext(Tokenizer::MACRO_STRING);
-        $escape   = false;
-        if ($tokens->isNext(T_DOUBLE_COLON, "\\")) {
-            $mods = $this->parseStatic($tokens);
-        } else {
-            $mods = $this->_fenom->getModifier($modifier, $this);
-            if (!$mods) {
-                throw new CompileException("Modifier " . $tokens->current() . " not found");
-            }
-            // the built-in function, under whatever name: an addModifier('escape', …) of
-            // something else returns whatever it likes and stays under auto_escape
-            $escape = is_string($mods) && strcasecmp(ltrim($mods, '\\'), 'pbFenom\Modifier::escape') === 0;
+        $escape = false;
+        if ($tokens->isNext('\\')) {
             $tokens->next();
+            $mods     = $this->parseStatic($tokens);
+            $modifier = '';
+        } else {
+            $modifier = $tokens->getNext(Tokenizer::MACRO_STRING);
+            if ($tokens->isNext(T_DOUBLE_COLON, "\\")) {
+                $mods = $this->parseStatic($tokens);
+            } else {
+                $mods = $this->_fenom->getModifier($modifier, $this);
+                if (!$mods) {
+                    throw new CompileException("Modifier " . $tokens->current() . " not found");
+                }
+                // the built-in function, under whatever name: an addModifier('escape', …) of
+                // something else returns whatever it likes and stays under auto_escape
+                $escape = is_string($mods) && strcasecmp(ltrim($mods, '\\'), 'pbFenom\Modifier::escape') === 0;
+                $tokens->next();
+            }
         }
 
         $args = array();

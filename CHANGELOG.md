@@ -324,6 +324,19 @@ Fixed
   `|unescape` are unchanged, and without `auto_escape` nothing changes. **Output change**
   under `auto_escape` for tags that end in `|escape` with one of those five strategies: the
   modifier's result, escaped once.
+- Double-quoted string interpolation `"$var"` now honours `force_verify` the same way
+  `"{$var}"` does, wrapping the lookup in `isset()` instead of raising an "Undefined array
+  key" warning on a missing variable.
+- `{paste}` now parses its block name through `parsePlainArg()` like `{block}` does, so
+  block names containing quotes (`{block "a'b"}…{/block}{paste "a'b"}`) match instead of
+  stripping the inner quote, dynamic names are refused as `CompileException`, and the pasted
+  body is checked against `pbFenom::$max_compiled_size` before allocating.
+- `Compiler::cycle()` now accepts any `mixed` `$index` and coerces scalars/`null` to `int`
+  (non-scalars default to `0`), so `{cycle $a index=$idx}` with `null` or a non-numeric
+  string no longer throws a `TypeError` under `strict_types`.
+- Fully-qualified static modifiers with a leading backslash (`{"abc"|\pbFenom\Modifier::upper}`)
+  now compile through `parseStatic()` (still subject to `DENY_PHP_CALLS` / `SANDBOX`)
+  instead of failing with "Unexpected token '\'".
 
 Changed
 

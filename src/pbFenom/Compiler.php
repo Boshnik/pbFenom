@@ -1165,10 +1165,10 @@ class Compiler
     /**
      * Runtime cycle callback
      * @param mixed $vals the values; an associative array is cycled through its values
-     * @param int $index
+     * @param mixed $index
      * @return mixed null (empty output) for an empty list or a non-array
      */
-    public static function cycle(mixed $vals, int $index): mixed
+    public static function cycle(mixed $vals, mixed $index): mixed
     {
         if (!is_array($vals) || !$vals) {
             return null; // `% count([])` is a DivisionByZeroError
@@ -1177,9 +1177,10 @@ class Compiler
             $vals = array_values($vals);
         }
         $count = count($vals);
+        $idx   = is_scalar($index) || $index === null ? (int)$index : 0;
         // PHP's % keeps the sign of the dividend: -1 % 3 is -1, an undefined key.
         // Wrap it so a negative index counts back from the end (-1 is the last value).
-        $i = $index % $count;
+        $i = $idx % $count;
         return $vals[$i < 0 ? $i + $count : $i];
     }
 
@@ -1455,12 +1456,17 @@ class Compiler
 
     public static function tagPaste(Tokenizer $tokens, Tag $tag): string
     {
-        $name = str_replace(array('\'', '"'), '', $tokens->get(T_CONSTANT_ENCAPSED_STRING));
-        $tokens->next();
-        if(isset($tag->tpl->blocks[$name])) {
+        $name = null;
+        $tag->tpl->parsePlainArg($tokens, $name);
+        if ($name === null) {
+            throw new InvalidUsageException("Invalid block name for tag {paste}");
+        }
+        if (isset($tag->tpl->blocks[$name])) {
+            $body = $tag->tpl->blocks[$name]["block"];
+            $tag->tpl->checkBodySize(strlen($body));
             // substr($block, 1, -1) blindly chopped one character off each end of
             // already-compiled PHP, so {paste} emitted a syntax error and cached it
-            return "?>" . $tag->tpl->blocks[$name]["block"] . "<?php ";
+            return "?>" . $body . "<?php ";
         } else {
             return "";
         }
