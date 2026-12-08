@@ -16,6 +16,33 @@ namespace pbFenom;
  */
 class Modifier
 {
+    /**
+     * strftime() conversion specifiers dateFormat() understands (without the `%`) and the
+     * date() format each one becomes. Any other `%` sequence is passed to date() as is.
+     */
+    private const STRFTIME_TO_DATE = [
+        // Day - no strf eq : S (created one called %O)
+        'O' => 'S', 'd' => 'd', 'a' => 'D', 'e' => 'j', 'A' => 'l', 'u' => 'N', 'w' => 'w', 'j' => 'z',
+        // Week - no date eq : %U, %W
+        'V' => 'W',
+        // Month - no strf eq : n, t
+        'B' => 'F', 'm' => 'm', 'b' => 'M', '-m' => 'n',
+        // Year - no strf eq : L; no date eq : %C, %g
+        'G' => 'o', 'Y' => 'Y', 'y' => 'y',
+        // Time - no strf eq : B, G, u; no date eq : %r, %R, %T, %X
+        'P' => 'a', 'p' => 'A', 'l' => 'g', 'I' => 'h', 'H' => 'H', 'M' => 'i', 'S' => 's',
+        // Timezone - no strf eq : e, I, P, Z
+        'z' => 'O', 'Z' => 'T',
+        // Full Date / Time - no strf eq : c, r; no date eq : %c, %D, %F, %x
+        's' => 'U',
+        // a literal percent sign, escaped for date()
+        '%' => '\\%',
+    ];
+
+    /**
+     * A key of STRFTIME_TO_DATE after a `%` that does not follow a backslash
+     */
+    private const STRFTIME_PATTERN = '/(?<!\\\\)%(-m|[OdaeAuwjVBmbGYyPplIHMSzZs%])/';
 
     /**
      * Date format
@@ -40,41 +67,14 @@ class Modifier
             }
         }
         if (str_contains($format, "%")) {
-            // fallback mode
-            $from = [
-                // Day - no strf eq : S (created one called %O)
-                '%O', '%d', '%a', '%e', '%A', '%u', '%w', '%j',
-                // Week - no date eq : %U, %W
-                '%V',
-                // Month - no strf eq : n, t
-                '%B', '%m', '%b', '%-m',
-                // Year - no strf eq : L; no date eq : %C, %g
-                '%G', '%Y', '%y',
-                // Time - no strf eq : B, G, u; no date eq : %r, %R, %T, %X
-                '%P', '%p', '%l', '%I', '%H', '%M', '%S',
-                // Timezone - no strf eq : e, I, P, Z
-                '%z', '%Z',
-                // Full Date / Time - no strf eq : c, r; no date eq : %c, %D, %F, %x
-                '%s'
-            ];
-
-            $to = [
-                'S', 'd', 'D', 'j', 'l', 'N', 'w', 'z',
-                'W',
-                'F', 'm', 'M', 'n',
-                'o', 'Y', 'y',
-                'a', 'A', 'g', 'h', 'H', 'i', 's',
-                'O', 'T',
-                'U'
-            ];
-            $pattern = array_map(
-                function ( $s ) {
-                    return '/(?<!\\\\|\%)' . $s . '/';
-                },
-                $from
+            // fallback mode: one pass over the format, left to right, so `%%` is taken as a
+            // pair before its second `%` could start a specifier; a `%` after a backslash is
+            // left to date(), as before
+            $format = preg_replace_callback(
+                self::STRFTIME_PATTERN,
+                static fn(array $m): string => self::STRFTIME_TO_DATE[$m[1]],
+                $format
             );
-
-            $format = preg_replace($pattern, $to, $format);
         }
 
         return date($format, $date);

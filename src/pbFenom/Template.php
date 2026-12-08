@@ -345,7 +345,6 @@ class Template extends Render
         }
         $this->_compile_stage = self::COMPILE_STAGE_PARSED;
 
-        gc_collect_cycles();
         $this->_appendText(substr($this->_src, $end ? $end + 1 : 0)); // append tail of the template
         if ($this->_stack) {
             $_names = array();
@@ -454,6 +453,9 @@ class Template extends Render
      */
     private function _appendText(string $text)
     {
+        if ($text === '') { // between adjacent tags, or after a tag that ends the template
+            return;
+        }
         $this->_line += substr_count($text, "\n");
         $strip = $this->_options & pbFenom::AUTO_STRIP;
         if ($this->_filters) {
@@ -1409,7 +1411,7 @@ class Template extends Render
     {
         $accessor = $tokens->need('$')->next()->need('.')->next()->current();
         if (($this->_options & pbFenom::DENY_ACCESSOR)
-            && !in_array($accessor, $this->getStorage()->getAllowedAccessors(), true)) {
+            && !$this->getStorage()->isAllowedAccessor($accessor)) {
             // DENY_ACCESSOR used to be declared and mapped in setOptions() but never
             // checked anywhere, so `disable_accessor` silently enforced nothing.
             throw new \LogicException("Accessor \$.$accessor is disabled");

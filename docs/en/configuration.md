@@ -208,7 +208,7 @@ $fenom->allowAccessors(['block', 'tpl']);
 // {$.block.sidebar} and {$.tpl.name} compile, {$.server.PATH} is refused
 ```
 
-The whitelist is cumulative, `getAllowedAccessors()` returns it, it matters only while
+The whitelist is cumulative, `getAllowedAccessors()` returns it, `isAllowedAccessor($name)` checks one name, it matters only while
 `disable_accessor` is on, and it is part of the [cache signature](#cache-signature). It
 lifts `disable_accessor` and nothing else: a whitelisted `{$.php}` / `{$.call}` is still
 refused by `disable_php_calls` (and, with that lifted, still obeys the allowed-function list

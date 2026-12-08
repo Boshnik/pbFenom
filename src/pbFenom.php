@@ -1194,6 +1194,18 @@ class pbFenom
     }
 
     /**
+     * Whether allowAccessors() whitelisted the accessor, i.e. it stays available under
+     * DENY_ACCESSOR. Case-sensitive, like the accessor names.
+     *
+     * @param string $name accessor name without the `$.` prefix
+     * @return bool
+     */
+    public function isAllowedAccessor(string $name): bool
+    {
+        return isset($this->_allowed_accessors[$name]);
+    }
+
+    /**
      * Get an accessor
      * @param string $name
      * @param string|null $key

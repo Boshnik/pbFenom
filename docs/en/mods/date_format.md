@@ -17,3 +17,7 @@ By default format is: `%b %e, %Y`.
 ```
 
 [Allowed quantificators](http://docs.php.net/strftime#refsect1-function.strftime-parameters) in **date_format**
+
+The format is converted to [date()](https://www.php.net/date) characters. Converted: `%a %A %b %B %d %e %G %H %I %j %l %m %-m %M %O %p %P %s %S %u %V %w %y %Y %z %Z`
+and `%%`, a literal `%` (since 1.3.0; it used to print `%%`). Any other `%` sequence is passed on as is,
+and so is every character outside a specifier: letters there are `date()` characters, escape them with `\`.

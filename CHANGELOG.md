@@ -212,6 +212,11 @@ Fixed
 - `is odd`, `is even` and `is third` applied `&` / `%` to the value as is: `{"abc" is odd}`
   or an array was a `TypeError` ("Unsupported operand types"), a float a deprecation
   notice. The value is cast to an int first (`"abc"`, `""` and `null` are even).
+- `|date_format`: `%%` printed two percent signs (it reached `date()` as `%%`); it is a
+  literal `%` now (`{$ts|date_format:"%d%%"}` gives `26%`). The format was converted in 25
+  passes, one per specifier, so `%-%m` became `%-m` and then the month without a leading
+  zero; it is the unknown `%-` and the month now (`%-07`). Every other format converts as
+  before.
 
 Changed
 
@@ -230,6 +235,27 @@ Added
 - `pbFenom::$max_compiled_size`, see Security above.
 - The `href` strategy of `|escape`, see Security above. An unknown strategy still throws
   `\InvalidArgumentException`; its message now lists `href`.
+- `isAllowedAccessor(string $name)`: whether `allowAccessors()` whitelisted the accessor. The
+  compiler asks it for every `{$.name}` under `disable_accessor`.
+
+Performance
+
+Medians on PHP 8.3.6, before -> after:
+
+- `Tag::cutContent()` and `Tag::replaceContent()` take a block's content with one
+  `array_splice()` instead of popping and prepending chunk by chunk, which copied the content
+  again for every chunk. Compiling a `{macro}` of 2000 `{$a}`: 4.86 -> 3.83 ms; of 10000:
+  39.0 -> 19.2 ms.
+- `Template::compile()` no longer calls `gc_collect_cycles()` after every template (PHP still
+  collects cycles on its own); 200 compiles of a small template: 3.07 -> 2.59 ms.
+- The empty text between adjacent tags (and after a final tag) is no longer appended to the
+  compiled body, stripped or handed to the `addFilter()` text filters: 500 adjacent `{$a}`
+  with `strip`: 1.09 -> 0.95 ms.
+- Under `disable_accessor` the whitelist is checked with `isset()` instead of being copied
+  and sorted for every `{$.name}`: 500 `{$.tpl.name}`: 1.92 -> 1.65 ms.
+- `|date_format` converts the format in one `preg_replace_callback()` over a constant table
+  instead of 25 `preg_replace()` passes: 10 000 calls with `%Y-%m-%d %H:%M:%S`:
+  16.5 -> 6.2 ms.
 
 Removed
 
