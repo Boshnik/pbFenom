@@ -169,6 +169,12 @@ class Template extends Render
     private int $_extra_options = 0;
 
     /**
+     * @var string|null the code of the last |modifier call compiled to the built-in
+     *      Modifier::escape, see parseOneModifier() and outExpr()
+     */
+    private ?string $_escape_call = null;
+
+    /**
      * @param pbFenom $fenom Template storage
      * @param int $options
      * @param Template $parent
@@ -720,6 +726,27 @@ class Template extends Render
     }
 
     /**
+     * Output the expression of a tag: {$a}, {$a|upper}, {func($a)}.
+     *
+     * auto_escape is left out only when the last operation of the whole expression is
+     * the built-in Modifier::escape applied as a modifier ({$a|escape}, {$a|lower|e:'href'}):
+     * the expression's code is then the very call parseOneModifier() compiled, so nothing
+     * — another modifier, ~, an operator, ?:, ??, brackets — touches the modifier's
+     * result. That result is safe as HTML text for every strategy, and escaping it again
+     * only broke it (`&amp;amp;`, a JS literal in `&quot;`). Decided here, at compile
+     * time, from how the expression was built; the value is never inspected.
+     *
+     * @param Tokenizer $tokens
+     * @return string
+     */
+    private function outExpr(Tokenizer $tokens): string
+    {
+        $this->_escape_call = null;
+        $code = $this->parseExpr($tokens);
+        return $this->out($code, $code === $this->_escape_call ? false : null);
+    }
+
+    /**
      * Import block from another template
      * @param string $tpl
      * @throws CompileException
@@ -788,7 +815,7 @@ class Template extends Render
             } elseif ($tokens->is('/')) {
                 return $this->parseEndTag($tokens);
             } else {
-                return $this->out($this->parseExpr($tokens));
+                return $this->outExpr($tokens);
             }
         } catch (InvalidUsageException $e) {
             throw new CompileException($e->getMessage() . " in {$this->_name} line {$this->_line}", 0, E_ERROR, $this->_name, $this->_line, $e);
@@ -843,7 +870,7 @@ class Template extends Render
         if ($tokens->is("(", T_DOUBLE_COLON, "\\") && !$tokens->isWhiteSpaced()) {
             // just invoke function or static method
             $tokens->back();
-            return $this->out($this->parseExpr($tokens));
+            return $this->outExpr($tokens);
         } elseif ($tokens->is('.')) {
             $name = $tokens->skip()->get(Tokenizer::MACRO_STRING);
             if ($action !== "macro") {
@@ -899,6 +926,7 @@ class Template extends Render
      * @param Tokenizer $tokens
      * @param bool $is_var
      * @return string
+     * @phpstan-impure moves the tokenizer and records the last |escape call (outExpr())
      */
     public function parseExpr(Tokenizer $tokens, ?bool &$is_var = false): string
     {
@@ -1864,6 +1892,7 @@ class Template extends Render
     private function parseOneModifier(Tokenizer $tokens, string $value): string
     {
         $modifier = $tokens->getNext(Tokenizer::MACRO_STRING);
+        $escape   = false;
         if ($tokens->isNext(T_DOUBLE_COLON, "\\")) {
             $mods = $this->parseStatic($tokens);
         } else {
@@ -1871,6 +1900,9 @@ class Template extends Render
             if (!$mods) {
                 throw new CompileException("Modifier " . $tokens->current() . " not found");
             }
+            // the built-in function, under whatever name: an addModifier('escape', …) of
+            // something else returns whatever it likes and stays under auto_escape
+            $escape = is_string($mods) && strcasecmp(ltrim($mods, '\\'), 'pbFenom\Modifier::escape') === 0;
             $tokens->next();
         }
 
@@ -1892,6 +1924,9 @@ class Template extends Render
             $value = $mods . $value . ', ' . implode(", ", $args) . ')';
         } else {
             $value = $mods . $value . ')';
+        }
+        if ($escape) {
+            $this->_escape_call = $value;
         }
         return $value;
     }

@@ -30,10 +30,19 @@ Properties of the engine worth knowing when deploying it:
   safe: `javascript:` in an `href` passes through untouched, and `|escape:'html'` /
   `|escape:'attr'` do not stop it either. For a URL in a quoted `href` / `src` use
   `{$url|escape:'href'}` (since 1.3.0): only `http(s)://`, `mailto:`, `tel:` and links
-  without a scheme pass, anything else becomes `''`. Under `auto_escape` an explicit
-  `|escape` is escaped a second time (`&` becomes `&amp;amp;`), so write
-  `{raw $url|escape:'href'}` there. See [the escape modifier](docs/en/mods/escape.md) for
-  the available strategies.
+  without a scheme pass, anything else becomes `''`. See [the escape modifier](docs/en/mods/escape.md)
+  for the available strategies.
+* **An explicit `|escape` is not escaped again by `auto_escape`** (since 1.3.0) — only when
+  it is the last operation of the tag: `{$x|escape}`, `{$x|lower|e:'attr'}`,
+  `{$url|escape:'href'}` print the modifier's result, escaped once. The compiler decides
+  this from the expression, never from the value. Anything applied after the modifier
+  (another modifier, `~`, an operator, `?:`, `??`, brackets), `{escape($x)}` called as a
+  function, a value passed through a variable or an `{include}` parameter, and a modifier
+  registered as `escape` / `e` that is not the built-in `pbFenom\Modifier::escape` are
+  auto-escaped as before. Every strategy returns text safe in HTML, but `|escape:'js'` keeps
+  the `"` of its literal: it is for `<script>` only, and in a quoted attribute such as
+  `onclick="…"` it must be `{$x|escape:'js'|escape}` (before 1.3.0 the second escape of
+  `auto_escape` covered that case).
 
 ## Untrusted template authors
 
