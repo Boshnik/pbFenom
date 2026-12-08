@@ -313,7 +313,33 @@ class Compiler
         $tokens->get("=");
         $tokens->next();
         $val = $scope->tpl->parseExpr($tokens);
-        $p   = $scope->tpl->parseParams($tokens, $p);
+        // Template::parseParams() inline: first=, last= and index= are assigned to, so
+        // they are parsed as variables, never as expressions (`first=1` used to compile
+        // to `1 = true;`, a ParseError cached with the template)
+        while ($tokens->valid()) {
+            if ($tokens->is(Tokenizer::MACRO_STRING)) {
+                $key = $tokens->getAndNext();
+                if (!array_key_exists($key, $p)) {
+                    throw new InvalidUsageException("Unknown parameter '$key'");
+                }
+                if (!$tokens->is("=")) {
+                    throw new InvalidUsageException("Invalid value for parameter '$key'");
+                }
+                $tokens->next();
+                if ($key === "index" || $key === "first" || $key === "last") {
+                    if (!$tokens->is(T_VARIABLE)) {
+                        throw new InvalidUsageException("Parameter '$key' of {for} must be a variable");
+                    }
+                    $p[$key] = $scope->tpl->parseVariable($tokens);
+                } else {
+                    $p[$key] = $scope->tpl->parseExpr($tokens);
+                }
+            } elseif ($tokens->is(Tokenizer::MACRO_SCALAR, '"', T_VARIABLE, "[", '(')) {
+                $scope->tpl->parseExpr($tokens); // positional values were always ignored
+            } else {
+                break;
+            }
+        }
         if ($p["to"] === false) {
             throw new InvalidUsageException("Tag {for} requires the 'to' parameter");
         }
@@ -335,7 +361,7 @@ class Compiler
         } else {
             $condition = "({$p['step']} > 0 && $var <= {$p['to']} || {$p['step']} < 0 && $var >= {$p['to']})";
             if ($p["last"]) {
-                $c = "({$p['step']} > 0 && ($var + {$p['step']}) <= {$p['to']} || {$p['step']} < 0 && ($var + {$p['step']}) >= {$p['to']})";
+                $c = "({$p['step']} > 0 && ($var + {$p['step']}) > {$p['to']} || {$p['step']} < 0 && ($var + {$p['step']}) < {$p['to']})";
             }
         }
 
@@ -1144,23 +1170,83 @@ class Compiler
         // through compile(), not getRawTemplate()->load(): its nesting counter turns a
         // cyclic or self {import} into a CompileException instead of a stack overflow
         $donor = $tpl->getStorage()->compile($name, false);
-        if ($donor->macros) {
-            foreach ($donor->macros as $name => $macro) {
-                if ($p = strpos($name, ".")) {
-                    $name = substr($name, $p);
-                }
-                if ($import && !isset($import[$name])) {
-                    continue;
-                }
-                if ($alias) {
-                    $name = $alias . '.' . $name;
-                }
-                $tpl->macros[$name] = $macro;
+        $imported = array();
+        $renamed  = array();
+        foreach ($donor->macros as $orig_name => $macro) {
+            $name = (string)$orig_name;
+            if ($p = strpos($name, ".")) {
+                // the donor's own namespace (`a.hi` from its {import ... as a}) is dropped
+                $name = substr($name, $p + 1);
             }
-            $tpl->addDepend($donor);
+            if ($import && !isset($import[$name])) {
+                continue;
+            }
+            if ($alias) {
+                $name = $alias . '.' . $name;
+            }
+            $imported[$name] = $macro;
+            if ($name !== (string)$orig_name) {
+                $renamed[(string)$orig_name] = $name;
+            }
         }
+        foreach ($imported as $name => $macro) {
+            if ($renamed) {
+                // a recursive macro is invoked by name at run time: the calls compiled
+                // into the donor's bodies must follow the rename
+                $macro["body"] = self::renameMacroCalls($macro["body"], $renamed);
+            }
+            $tpl->macros[$name] = $macro;
+        }
+        // even without macros: under auto_reload, a macro added to the donor later
+        // must invalidate this template
+        $tpl->addDepend($donor);
         return '';
 
+    }
+
+    /**
+     * Rewrite the compiled recursive macro calls `$tpl->callMacro('old', ` of a macro
+     * body to the new names. Only PHP code is touched (template text that merely looks
+     * like a call stays as is) and only a string literal equal to var_export() of an old
+     * name, so `cnt` never matches `cnt2`.
+     *
+     * @param string $body compiled macro body, starts and ends outside of PHP tags
+     * @param array<string, string> $renamed old name => new name
+     */
+    private static function renameMacroCalls(string $body, array $renamed): string
+    {
+        $literals = array();
+        foreach ($renamed as $old => $new) {
+            $literals[var_export((string)$old, true)] = var_export($new, true);
+        }
+        $found = false;
+        foreach ($literals as $old => $new) {
+            if (str_contains($body, '$tpl->callMacro(' . $old . ', ')) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            return $body;
+        }
+        $tokens = \PhpToken::tokenize($body);
+        $count  = count($tokens);
+        for ($i = 4; $i < $count; $i++) {
+            if ($tokens[$i]->id === T_CONSTANT_ENCAPSED_STRING
+                && isset($literals[$tokens[$i]->text])
+                && $tokens[$i - 1]->text === '('
+                && $tokens[$i - 2]->id === T_STRING && $tokens[$i - 2]->text === 'callMacro'
+                && $tokens[$i - 3]->id === T_OBJECT_OPERATOR
+                && $tokens[$i - 4]->id === T_VARIABLE && $tokens[$i - 4]->text === '$tpl'
+            ) {
+                $tokens[$i]->text = $literals[$tokens[$i]->text];
+            }
+        }
+        $result = '';
+        foreach ($tokens as $token) {
+            $result .= $token->text;
+        }
+        return $result;
     }
 
     /**
@@ -1191,7 +1277,11 @@ class Compiler
                 $args[] = $param;
                 if ($tokens->is('=')) {
                     $tokens->next();
-                    if ($tokens->is(T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER) || $tokens->isSpecialVal()) {
+                    if ($tokens->is('-', '+') && $tokens->isNext(T_LNUMBER, T_DNUMBER)) {
+                        // a signed number: {macro m($x = -1, $y = -2.5)}
+                        $sign             = $tokens->getAndNext();
+                        $defaults[$param] = $sign . $tokens->getAndNext();
+                    } elseif ($tokens->is(T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER) || $tokens->isSpecialVal()) {
                         $defaults[$param] = $tokens->getAndNext();
                     } else {
                         throw new InvalidUsageException("Macro parameters may have only scalar defaults");

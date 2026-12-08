@@ -147,6 +147,28 @@ Fixed
   read template …"), without PHP warnings. `Provider::verify()` took a template that
   vanished or became unreachable after it was resolved for an unchanged one when the
   recorded mtime was `0.0` (`false == 0.0`); it now reports it as changed.
+- `{for $i=1 to=3 step=$s last=$l}`: with a step that is only known at run time the
+  `last=` test was inverted, so `$l` was true on every iteration but the last (`1:L 2:L 3:L`
+  instead of `1:- 2:- 3:L`, and false for a loop of one pass). Numeric steps were right.
+- `{for}` `first=`, `last=` and `index=` must be variables (`$f`, `$a.b`, `$a[$k]`, a
+  `{foreach}` value). `{for $i=1 to=2 first=1}` compiled to `1 = true;`, a PHP `ParseError`
+  that was written to the compile directory; a number, a string or an expression there is
+  now a `CompileException` ("Parameter 'first' of {for} must be a variable", or
+  "Unexpected token" after the variable).
+- `{macro m($x = -1, $y = -2.5)}` failed with "Macro parameters may have only scalar
+  defaults": a signed number (`-` or `+` before an integer or a float) is now a scalar
+  default.
+- `{import}` of a recursive macro under another name: `{import "rec.tpl" as r}{r.cnt n=3}`
+  compiled, but the macro kept calling itself (and other imported macros kept calling it)
+  by the donor's name and the render failed with "macro cnt not found". The calls compiled
+  into the imported bodies are renamed by the exact name literal (`cnt` never touches
+  `cnt2`; template text is left alone).
+- `{import}` of macros the donor imported itself under a namespace (`imp2.tpl` with
+  `{import "imp3.tpl" as a}`, then `{import "imp2.tpl" as b}`) kept a leading dot in the
+  name: `b..hi` instead of `b.hi` ("Undefined macro 'b.hi'"), and `[hi] from` skipped it.
+  The donor's namespace is now replaced by the alias (or dropped without one).
+- `{import}` of a template without macros did not record it as a dependency, so under
+  `auto_reload` adding a macro to that template later did not recompile the importer.
 
 Changed
 
@@ -165,6 +187,13 @@ Added
 - `pbFenom::$max_compiled_size`, see Security above.
 - The `href` strategy of `|escape`, see Security above. An unknown strategy still throws
   `\InvalidArgumentException`; its message now lists `href`.
+
+Removed
+
+- `float_tags => ['break' => 1]` of `{switch}` in `pbFenom::$_actions` (as returned by
+  `getTag('switch')`). `{switch}` has no `{break}` tag, so the entry never took effect:
+  `{break}` and `{continue}` inside a `{switch}` act on the enclosing loop, as before and as
+  now documented in `docs/*/tags/switch.md`.
 
 ## pbFenom 1.2.0 (2026-12-08)
 

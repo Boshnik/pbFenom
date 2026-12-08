@@ -18,6 +18,9 @@ Macros can be defined in any template using tag `{macro}`.
 {macro.plus x=$num y=100}
 ```
 
+A default value of a parameter is a scalar: a string, a number (signed too: `$x = -1`,
+`$y = -2.5`), `true`, `false` or `null`.
+
 ```smarty
 {macro plus($x, $y, $z=0)}
     ...

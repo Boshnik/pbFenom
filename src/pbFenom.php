@@ -327,7 +327,6 @@ class pbFenom
                 'case'    => 'pbFenom\Compiler::tagCase',
                 'default' => 'pbFenom\Compiler::tagDefault'
             ],
-            'float_tags' => ['break' => 1]
         ],
         'for'        => [ // {for ...} {break} {continue} {/for}
             'type'       => self::BLOCK_COMPILER,

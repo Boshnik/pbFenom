@@ -59,3 +59,22 @@
 ```
 Неизвестный цвет
 ```
+
+### {break} и {continue}
+
+У `{switch}` нет своего `{break}`: случай заканчивается на следующем `{case}` или `{/switch}`.
+`{break}` и `{continue}` внутри `{switch}` относятся к объемлющему `{foreach}`, `{for}`
+или `{while}` и действуют на этот цикл. Вне цикла это ошибка компиляции.
+
+```smarty
+{foreach $items as $item}
+    {switch $item.type}
+    {case 'stop'}
+        {break}    {* выход из foreach *}
+    {case 'skip'}
+        {continue} {* переход к следующему элементу *}
+    {case default}
+        {$item.title}
+    {/switch}
+{/foreach}
+```
