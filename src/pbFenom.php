@@ -1510,6 +1510,44 @@ class pbFenom
     }
 
     /**
+     * Compile every template of a provider into the compile directory, e.g. on deploy,
+     * so that production can run without AUTO_RELOAD and never compiles on a request.
+     *
+     * Templates are compiled with this instance's options, into the same artifacts a
+     * later fetch() of the same name loads. A template that fails is reported and does
+     * not stop the others. With DISABLE_CACHE nothing is written: the templates are
+     * only checked.
+     *
+     * @param string|null $scm provider scheme, null for the default provider
+     * @param string $extension passed to the built-in Provider::getList() (and to a
+     *        subclass of it); a custom ProviderInterface::getList() takes no arguments,
+     *        so every name it lists is compiled
+     * @return array{compiled: string[], failed: array<string, string>} template names
+     *         as fetch() takes them ("scm:name" for a non-default provider); failed maps
+     *         a name to the error message
+     * @throws ProviderNotFoundException if no provider is registered for $scm
+     */
+    public function compileAll(?string $scm = null, string $extension = 'tpl'): array
+    {
+        $provider = $this->getProvider($scm);
+        $list     = $provider instanceof pbFenom\Provider ? $provider->getList($extension) : $provider->getList();
+        $prefix   = $scm ? $scm . ':' : '';
+        $store    = !($this->_options & self::DISABLE_CACHE);
+        $result   = ['compiled' => [], 'failed' => []];
+        foreach ($list as $name) {
+            $name = $prefix . $name;
+            try {
+                // options 0: getCompileName() adds the instance options, as getTemplate() does
+                $this->compile($name, $store);
+                $result['compiled'][] = $name;
+            } catch (\Throwable $e) {
+                $result['failed'][$name] = $e->getMessage() !== '' ? $e->getMessage() : get_class($e);
+            }
+        }
+        return $result;
+    }
+
+    /**
      * @param array|string $tpl
      * @param bool $store
      * @param int $options

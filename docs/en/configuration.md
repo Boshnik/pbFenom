@@ -79,6 +79,40 @@ $fenom->setOptions(array(
 $fenom->setOptions(pbFenom::AUTO_ESCAPE | pbFenom::FORCE_INCLUDE);
 ```
 
+### Warming the cache on deploy
+
+Without *auto_reload* a compiled template is never checked against its source, which is
+the fast setting for production, but then an edited template is only picked up once its
+artifact is rewritten. `compileAll()` compiles every template of a provider into the
+compile directory, so a deploy step can refresh the cache before traffic arrives and no
+request has to compile:
+
+```php
+// bin/warm-cache.php, run after the new templates are in place
+$fenom = createFenom(); // the same setup as the application: options, modifiers, providers
+$result = $fenom->compileAll();                  // default provider, *.tpl
+// $fenom->compileAll('mail', 'html');           // a provider added with addProvider()
+foreach ($result['failed'] as $name => $message) {
+    fwrite(STDERR, "$name: $message\n");
+}
+exit($result['failed'] ? 1 : 0);
+```
+
+`compileAll(?string $scm = null, string $extension = 'tpl')` returns
+`['compiled' => [names], 'failed' => [name => message]]`, with names as `fetch()` takes
+them (`'mail:welcome.html'` for a provider other than the default). A template that fails
+to compile is reported and does not stop the others; an unknown `$scm` throws
+`ProviderNotFoundException`. `$extension` is applied by the built-in provider; a custom
+`ProviderInterface::getList()` takes no arguments, so every name it lists is compiled.
+
+Templates are compiled with the instance's options and configuration, into the same files
+a later `fetch()` loads. Build the warming instance exactly like the application's (one
+shared factory function): different options, modifiers, tags or accessors give a
+different [cache signature](#cache-signature) and the application would not find the
+warmed files. Each artifact is replaced atomically, so warming a live directory is safe;
+artifacts of deleted templates stay until `clearAllCompiles()`. With *disable_cache*
+nothing is written and `compileAll()` only checks that the templates compile.
+
 ### Sandboxing untrusted templates
 
 If template authors are not fully trusted, turn on the `sandbox` preset:

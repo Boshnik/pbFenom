@@ -76,6 +76,15 @@ Added
   is rewritten: the preset, what each whitelisted built-in accessor exposes, and what the
   sandbox does not restrict (public properties, host-registered callables, `constant()`,
   regular expressions, template reach, time and memory).
+- `pbFenom::compileAll(?string $scm = null, string $extension = 'tpl')` warms the compile
+  cache, e.g. on deploy, so production can run without `auto_reload`: every template of
+  the provider is compiled with the instance's options into the artifact a later
+  `fetch()` loads. Returns `['compiled' => [names], 'failed' => [name => message]]` with
+  names as `fetch()` takes them; one failing template does not stop the others, an
+  unknown `$scm` throws `ProviderNotFoundException`. `$extension` is applied by the
+  built-in provider; a custom `ProviderInterface::getList()` is called without arguments,
+  as the interface declares it. Under `disable_cache` nothing is written. See "Warming the
+  cache on deploy" in `docs/*/configuration.md`.
 
 Fixed
 
