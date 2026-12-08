@@ -48,6 +48,7 @@ the normal case: editing chunks is not an administrator-only right.
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
 | `AUTO_RELOAD` after a template edit | throws until the cache is cleared by hand | recompiles |
+| `AUTO_RELOAD` and an edit two levels down (`{import}`, `{extends}`, `{insert}`… of a template that does the same) | not seen: only the direct donor is a dependency | recompiles: dependencies are transitive |
 | two instances, one compile dir | serve each other's artifacts | key covers the registries, accessor code, function whitelist, call filters and source filters |
 | `addModifier()` and other registry changes on a live instance | a template already loaded keeps the old one | the next `fetch()` recompiles |
 | `{for}` tag | fatal: methods deleted in 3.0.0, registration left behind | restored |

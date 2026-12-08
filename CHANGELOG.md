@@ -280,6 +280,16 @@ Fixed
   iterations, `first` false and `last` true; `{break}` leaves the values of the iteration it
   left. `last=` was not affected. **Output change** for loops with `{continue}` and
   `index=`/`first=`, and for `{for}` with `first=` and `{forelse}`.
+- Dependencies were not transitive. A template that compiles in code of another one
+  (`{import}`, `{use}`, `{extends}`, `{insert}`, `{include}` under `force_include`, a
+  template chain) recorded that template only, not the templates it compiled in itself: with
+  `a.tpl` `{import "b.tpl"}` and `b.tpl` `{import "c.tpl"}`, or a three-level `{extends}`,
+  an edit of `c.tpl` under `auto_reload` never recompiled `a.tpl` — neither in the instance
+  that held it nor in a new one loading it from the compile directory. The dependencies of
+  each such template are now added as well, through every level and across providers
+  (`scm:`), each template once; `{$.tpl.depends}` and `Render::getDepends()` list them too.
+  `{include}` without `force_include` and `{$.fetch()}` stay run-time calls that check the
+  included template when it renders. Artifacts keep their format.
 
 Changed
 

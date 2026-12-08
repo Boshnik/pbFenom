@@ -673,12 +673,21 @@ class Template extends Render
     }
 
     /**
-     * Add depends
+     * Add depends: the template itself and, transitively, every template it depends on.
+     * $tpl is compiled by now ({import}, {use}, {insert}, a parent of {extends}, an
+     * {include} under FORCE_INCLUDE), so its own list already holds what it compiled in
+     * from further templates; without them an edit two levels down was never seen under
+     * AUTO_RELOAD. Keyed by scheme and name, so a template reached twice is listed once.
      * @param Render $tpl
      */
     public function addDepend(Render $tpl)
     {
         $this->_depends[$tpl->getScm()][$tpl->getBaseName()] = $tpl->getTime();
+        if ($tpl !== $this) {
+            foreach ($tpl->getDepends() as $scm => $templates) {
+                $this->_depends[$scm] = ($this->_depends[$scm] ?? []) + $templates;
+            }
+        }
     }
 
     /**
