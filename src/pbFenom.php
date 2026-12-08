@@ -106,9 +106,22 @@ class pbFenom
     public static string $charset = "UTF-8";
 
     /**
-     * @var int maximum length of compiled filename (use sha1 of name if bigger)
+     * @var int maximum length of the readable template-name part of a compiled filename
+     *          (a longer one is replaced by its sha1). The part is shortened further when
+     *          the whole name would not fit NAME_MAX, see getCompileName().
      */
     public static int $filename_length = 200;
+
+    /**
+     * Longest file name ext4, XFS, APFS, tmpfs and most other filesystems take.
+     */
+    private const NAME_MAX = 255;
+
+    /**
+     * Bytes added to compile ID + readable name: ".<32 hex>.php" from getCompileName()
+     * and ".<16 hex>.tmp" for the temporary file _compile() writes first.
+     */
+    private const COMPILE_NAME_SUFFIX = 58;
 
     /**
      * @var int[] of possible options, as associative array
@@ -538,8 +551,8 @@ class pbFenom
     }
 
     /**
-     * Refuse a compile directory that is not writable or, unless allowSharedCompileDir()
-     * was called, is world-writable.
+     * Refuse a compile directory that is not a writable directory or, unless
+     * allowSharedCompileDir() was called, is world-writable.
      *
      * @throws LogicException
      */
@@ -547,6 +560,10 @@ class pbFenom
     {
         if (!is_writable($dir)) {
             throw new LogicException("Cache directory $dir is not writable");
+        }
+        // is_writable() is true for a writable regular file too
+        if (!is_dir($dir)) {
+            throw new LogicException("Cache directory $dir is not a directory");
         }
         // Compiled templates are PHP that gets include()d unconditionally, so the
         // compile dir is executable code. A world-writable one (the old '/tmp'
@@ -573,13 +590,30 @@ class pbFenom
     /**
      * Set compile prefix ID template
      *
-     * @param string $id prefix ID to store compiled templates
+     * @param string $id prefix ID to store compiled templates, at most 197 bytes
+     * @throws InvalidArgumentException if the ID leaves no room for the rest of the
+     *         compiled file name within NAME_MAX (255 bytes)
      * @return $this
      */
     public function setCompileId(string $id): static
     {
+        self::_checkCompileId($id);
         $this->_compile_id = $id;
         return $this;
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private static function _checkCompileId(string $id): void
+    {
+        $max = self::NAME_MAX - self::COMPILE_NAME_SUFFIX;
+        if (strlen($id) > $max) {
+            throw new InvalidArgumentException(
+                "Compile ID is too long (" . strlen($id) . " bytes, at most $max): "
+                . "compiled file names would exceed " . self::NAME_MAX . " bytes"
+            );
+        }
     }
 
     /**
@@ -1374,6 +1408,7 @@ class pbFenom
             $scm = $provider;
         }
         $compile_dir = $this->getCompileDir($scm);
+        self::_requireCompileDir($compile_dir);
         $file_name   = $this->getCompileName($template, $opts);
         $path        = $compile_dir . "/" . $file_name;
         $auto_reload = (bool)($this->_options & self::AUTO_RELOAD);
@@ -1578,13 +1613,32 @@ class pbFenom
             $hash = "str:" . $tpl . ":" . $options . ":" . $this->getSignature();
             $tpl = urlencode(str_replace(":", "_", basename($tpl)));
         }
-        if (strlen($tpl) > self::$filename_length) { // was `$tpl > ...`: a string/int compare
-            $tpl = sha1($tpl);
+        // The temporary file is compile ID + this part + 58 bytes, and must fit NAME_MAX:
+        // a name that does not fit becomes its sha1, cut further only when a long compile
+        // ID leaves less than 40 bytes. The digest below keeps the names unique.
+        self::_checkCompileId($this->_compile_id);
+        $room = self::NAME_MAX - self::COMPILE_NAME_SUFFIX - strlen($this->_compile_id);
+        if (strlen($tpl) > min(self::$filename_length, $room)) { // was `$tpl > ...`: a string/int compare
+            $tpl = substr(sha1($tpl), 0, $room);
         }
         // crc32 is 32 bits, so two template names collide after ~65k tries and one
         // compiled template gets served for the other. The readable prefix is kept
         // for debuggability; uniqueness comes from the digest.
         return $this->_compile_id . $tpl . "." . substr(hash('sha256', $hash), 0, 32) . ".php";
+    }
+
+    /**
+     * Without setCompileDir() the directory is "", and an artifact would go to
+     * "/<name>" in the filesystem root. Only storing needs it: DISABLE_CACHE,
+     * compile($name, false) and compileCode() work without one.
+     *
+     * @throws LogicException
+     */
+    private static function _requireCompileDir(string $dir): void
+    {
+        if ($dir === '') {
+            throw new LogicException("Compile directory is not set");
+        }
     }
 
     /**
@@ -1705,7 +1759,9 @@ class pbFenom
             }
         }
         if ($store) {
+            self::_requireCompileDir($compile_dir);
             $cache_name   = $this->getCompileName($tpl, $options);
+            // 8 random bytes: ".<16 hex>.tmp" is counted in COMPILE_NAME_SUFFIX
             $compile_path = $compile_dir . "/" . $cache_name . "." . bin2hex(random_bytes(8)) . ".tmp";
             if(!file_put_contents($compile_path, $template->getTemplateCode())) {
                 throw new CompileException("Can't to write to the file $compile_path. Directory " . $compile_dir . " is writable?");

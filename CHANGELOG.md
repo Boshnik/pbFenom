@@ -56,11 +56,37 @@ Security
   shared a slot (and `templateExists('a,b')` answered true from it). Both keys now tell a
   name from a chain and serialize the chain whole. Every compiled filename changes digest
   once; the readable part and the `.<32 hex>.php` tail `clearAllCompiles()` looks for stay.
+- `{$.php.X()}` / `{$.call.X()}` looked the callable up with `is_callable()` before any
+  policy, so with `disable_php_calls` on `{$.php.Some\Class::run()}` still ran the
+  autoloader and told from the error ("does not exists" or "is disabled") whether the class
+  exists; a call filter or the allowed-function list did the same. `disable_php_calls`, the
+  allowed-function list and the call filters are now checked first, by name. Under
+  `disable_native_funcs` a function off the list is a `SecurityException` ("is not allowed")
+  even when it does not exist (it was a `CompileException` "does not exists").
+- The compile directory must be a directory: `setCompileDir()`, `pbFenom::factory()` and
+  `addProvider()` accepted any writable path, a regular file included. Without
+  `setCompileDir()` the directory was `""` and an artifact went to
+  `/<name>.<digest>.php` in the filesystem root (a "Can't to write" error, or a file there
+  for a process allowed to write to `/`); loading a template now throws
+  `LogicException("Compile directory is not set")` (`compileCode()`, `compile($name, false)`
+  and `disable_cache` still work without one).
+
+Fixed
+
+- Compiling a template with a long name died with "File name too long": the readable part
+  of the compiled filename was capped at `pbFenom::$filename_length` (200 bytes), but the
+  compile ID, `.<32 hex>.php` and the temporary `.<16 hex>.tmp` (58 bytes) came on top, past
+  the 255-byte `NAME_MAX` of ext4, XFS, APFS and tmpfs — 32 Cyrillic letters plus `ab.tpl`
+  (198 bytes URL-encoded) were enough. The readable part is now cut to what fits next to
+  the compile ID (a longer one becomes its sha1), so the temporary name never exceeds 255
+  bytes. Names that fitted before keep their filename.
 
 Changed
 
 - `pbFenom::CACHE_FORMAT` is 4: templates compiled by an earlier version are recompiled,
   so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
+- `setCompileId()` refuses an ID longer than 197 bytes (`InvalidArgumentException`): longer
+  ones leave no room for the rest of a compiled filename within 255 bytes.
 
 Added
 

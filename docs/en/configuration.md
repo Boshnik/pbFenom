@@ -10,7 +10,10 @@ $fenom->setCompileDir($dir);
 ```
 
 Sets the directory where compiled templates are stored. There is **no default** — it
-must be passed to `pbFenom::factory()` or set explicitly, and it must be writable.
+must be passed to `pbFenom::factory()` or set explicitly, and it must be a writable
+directory (a regular file is refused with `LogicException`). Without one, loading a
+template throws `LogicException("Compile directory is not set")`; only what stores nothing
+works then — `compileCode()`, `compile($name, false)` and the `disable_cache` option.
 
 Compiled templates are PHP files that are `include`d unconditionally, so the compile
 directory is executable code. It must not be shared with other users and must not be
@@ -34,6 +37,13 @@ several applications apart inside one directory:
 ```php
 $fenom->setCompileId('admin_');
 ```
+
+A compiled filename is the compile ID, a readable part made from the template name, and
+`.<32 hex>.php`; while it is written the temporary file adds `.<16 hex>.tmp`. All of it is
+kept within 255 bytes (`NAME_MAX` of ext4, XFS, APFS, tmpfs): a template name that does not
+fit (`pbFenom::$filename_length`, 200 bytes, or less when the compile ID is long) is
+replaced by its sha1, and a compile ID longer than 197 bytes is refused with
+`InvalidArgumentException`.
 
 You rarely need it — the cache key already includes a fingerprint of the registered
 modifiers, tags, accessors, tests, function whitelist, call filters, source filters and the
@@ -172,6 +182,12 @@ The checks are consistent: a call blocked as `{phpversion()}` is also blocked as
 `{$.php.phpversion()}`. A violation is reported at compile time as
 `pbFenom\Error\SecurityException`, except a function outside the allowed list, which is a
 `CompileException` ("Function … not found").
+
+For `{$.php}` / `{$.call}` every policy — `disable_php_calls`, the allowed-function list
+under `disable_native_funcs` and the call filters — is decided by the name before the
+callable is looked up, so a refused `{$.php.Some\Class::run()}` never wakes the autoloader
+and does not tell whether the class exists. Only a call every policy allows can be reported
+as missing ("PHP method … does not exists").
 
 To let a narrow set of callables through `{$.php}` / `{$.call}` once `disable_php_calls`
 is lifted, register call filters; **any** matching filter allows the call:

@@ -196,11 +196,9 @@ class Accessor {
         }
         $dotted = str_replace('\\', '.', $callable);
 
-        // a callable that simply does not exist is a typo, not a policy violation —
-        // report it as such before any of the security checks below
-        if(!is_callable($callable)) {
-            throw new \RuntimeException("PHP method $dotted does not exists.");
-        }
+        // Every policy is decided by the name alone and comes before is_callable(): for a
+        // Class::method name that runs the autoloader, so a refused template could still
+        // make the host load classes and tell from the error which of them exist.
 
         // {$.php.foo()} and {$.call.foo()} used to reach call_user_func_array() without
         // consulting any option, so they bypassed DENY_PHP_CALLS and the DENY_NATIVE_FUNCS
@@ -210,7 +208,11 @@ class Accessor {
         if ($tpl->getOptions() & \pbFenom::DENY_PHP_CALLS) {
             throw new \LogicException("Callback $dotted is disabled");
         }
-        if (!str_contains($callable, '::') && !$tpl->getStorage()->isAllowedFunctionIn($callable, $tpl)) {
+        // without DENY_NATIVE_FUNCS there is no whitelist: a missing function is a typo,
+        // reported by is_callable() below
+        if (!str_contains($callable, '::')
+            && (($tpl->getOptions() | $tpl->getStorage()->getOptions()) & \pbFenom::DENY_NATIVE_FUNCS)
+            && !$tpl->getStorage()->isAllowedFunctionIn($callable, $tpl)) {
             throw new \LogicException("Callback $dotted is not allowed");
         }
 
@@ -230,6 +232,10 @@ class Accessor {
             if (!$allowed) {
                 throw new \LogicException("Callback $dotted is not available by settings");
             }
+        }
+        // every policy allows the call: only now is a callable that does not exist a typo
+        if(!is_callable($callable)) {
+            throw new \RuntimeException("PHP method $dotted does not exists.");
         }
         if($tokens->is('(')) {
             $arguments = 'array'.$tpl->parseArgs($tokens).'';
