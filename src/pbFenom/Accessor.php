@@ -195,7 +195,7 @@ class Accessor {
         if ($tpl->getOptions() & \pbFenom::DENY_PHP_CALLS) {
             throw new \LogicException("Callback $dotted is disabled");
         }
-        if (!str_contains($callable, '::') && !$tpl->getStorage()->isAllowedFunction($callable)) {
+        if (!str_contains($callable, '::') && !$tpl->getStorage()->isAllowedFunctionIn($callable, $tpl)) {
             throw new \LogicException("Callback $dotted is not allowed");
         }
 
@@ -252,6 +252,10 @@ class Accessor {
             }
         }
         $tokens->skip(')');
+        if ($tpl->getExtraOptions()) {
+            // fetch() takes no options: the nested template inherits this one's own
+            return '$tpl->getStorage()->getTemplate(' . $name . $tpl->getExtraOptionsArg() . ')->fetch(' . $vars . ')';
+        }
         return '$tpl->getStorage()->fetch('.$name.', '.$vars.')';
     }
 

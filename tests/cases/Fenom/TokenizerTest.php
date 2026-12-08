@@ -172,6 +172,40 @@ class TokenizerTest extends TestCase
         $this->assertFalse($tokens->next()->valid());
     }
 
+    /**
+     * Each `__halt_compiler` costs one more token_get_all() over the rest of the tag. The
+     * recursive lex() also copied the tokens of every level below, and 8000 repetitions
+     * took 12 seconds; the passes are a loop now and capped.
+     */
+    public function testHaltCompilerPassesAreCapped()
+    {
+        // as many as the cap allows are all lexed: 6 tokens each
+        $n      = Tokenizer::MAX_HALT_PASSES - 1;
+        $tokens = new Tokenizer(str_repeat("__halt_compiler = 1 b = 2\n", $n));
+        $this->assertCount($n * 6, $tokens->tokens);
+        $this->assertSame($n, $tokens->tokens[$n * 6 - 1][Tokenizer::LINE]);
+        foreach ($tokens->tokens as $token) {
+            $this->assertNotSame(T_INLINE_HTML, $token[Tokenizer::TOKEN]);
+        }
+
+        // past the cap the rest stays one T_INLINE_HTML token, and lexing stays fast
+        $start  = microtime(true);
+        $tokens = new Tokenizer(str_repeat("__halt_compiler = 1 b = 2 ", 20000));
+        $this->assertLessThan(2.0, microtime(true) - $start);
+        $last = $tokens->tokens[count($tokens->tokens) - 1];
+        $this->assertSame(T_INLINE_HTML, $last[Tokenizer::TOKEN]);
+        $this->assertLessThan(Tokenizer::MAX_HALT_PASSES * 6 + 2, count($tokens->tokens));
+    }
+
+    public function testTagPastTheHaltCompilerCapDoesNotCompile()
+    {
+        $fenom = \pbFenom::factory(FENOM_RESOURCES . '/template', FENOM_RESOURCES . '/compile');
+        $fenom->addFunction('fx', fn($params) => count($params));
+        $this->assertSame('2', $fenom->compileCode('{fx __halt_compiler=1 b=2}')->fetch(array()));
+        $this->expectException(\pbFenom\Error\CompileException::class);
+        $fenom->compileCode('{fx ' . str_repeat('__halt_compiler=1 b=2 ', 200) . '}');
+    }
+
     public static function providerBitwiseAnd()
     {
         return array(

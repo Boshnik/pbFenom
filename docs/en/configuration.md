@@ -133,8 +133,18 @@ the preset:
 $fenom->setOptions(['sandbox' => true, 'disable_methods' => false]);
 ```
 
-Set the sandbox on the instance, with `factory()` or `setOptions()`: the extra `$options`
-argument of `getTemplate()` does not apply it.
+The sandbox can also be set for one template instead of the whole instance, with the
+`$options` argument of `getTemplate()`:
+
+```php
+$fenom->getTemplate('user.tpl', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)->display($vars);
+```
+
+The options are added to the instance's own (they cannot remove any), the template gets an
+artifact of its own, and everything it reaches is compiled under the same options:
+`{include}`, `{insert}`, `{extends}`, `{use}`, `{import}` and `{$.fetch()}`. The other
+templates of the instance are not affected. `auto_reload`, `force_compile` and
+`disable_cache` are read from the instance only.
 
 Under the sandbox a template cannot:
 

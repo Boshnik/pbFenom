@@ -71,6 +71,7 @@ Templates need no changes at all.
 | template name with `*/` or `'` | runs code from the artifact header / a dynamic `{extends}` | written with `var_export()` |
 | `disable_methods` | checked only on chains that start at a variable: `{mk()->run()}` runs | every call in a chain |
 | `{cycle}` under `auto_escape` | printed raw | escaped like `{$var}` |
+| `getTemplate($name, $options)` | `$options` only rename the artifact: a per-template sandbox is not applied | compiled in, inherited by nested templates |
 | `addProvider()` compile dir | not checked | same rules as `setCompileDir()` |
 | `clearAllCompiles()` | deletes the compile dir recursively | removes only pbFenom's artifacts |
 | temporary artifact name | `mt_rand(0, 100000)` | `random_bytes(8)` |
@@ -121,9 +122,9 @@ comments moved behind the `debug_comments` option — they were ~45% of a genera
 
 In 1.2.0 an `{include}` inside `{foreach}` unbinds those references for the call, so the
 nested template cannot write into the parent's loop variable. On a 1000-row table a loop
-without `{include}` costs the same as in 1.1.0; one `{include}` per row costs 3–6% more
-than in 1.1.0 and is still faster than upstream (by 16–24% in two measurements on
-different templates).
+without `{include}` costs the same as in 1.1.0; one `{include}` per row costs 3–10% more
+than in 1.1.0 (3–6% and 7–10% in two sessions of measurements) and is still faster than
+upstream (by 16–24% in two measurements on different templates).
 
 ## Tests
 
@@ -131,7 +132,7 @@ different templates).
 composer install && vendor/bin/phpunit
 ```
 
-1549 tests, 2828 assertions in the last full run.
+1568 tests, 3281 assertions in the last full run.
 
 ## License
 

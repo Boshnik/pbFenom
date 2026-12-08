@@ -32,6 +32,11 @@ class Tokenizer
     const LINE       = 3;
 
     /**
+     * How many times one tag is lexed again after `__halt_compiler`, see lex()
+     */
+    const MAX_HALT_PASSES = 64;
+
+    /**
      * Some text value: foo, bar, new, class ...
      */
     const MACRO_STRING = 1000;
@@ -272,7 +277,11 @@ class Tokenizer
 
     /**
      * token_get_all() of the query, without the open tag. token_get_all() lexes only three more
-     * tokens after `__halt_compiler` and returns the rest as T_INLINE_HTML, which is lexed again.
+     * tokens after `__halt_compiler` and returns the rest as one T_INLINE_HTML, which is lexed
+     * again. A loop, not recursion: each level of a recursive version copied the tokens of all
+     * the levels below it, so a tag repeating `__halt_compiler` took quadratic time to lex.
+     * Every pass still copies the rest of the query, so the passes are capped at
+     * MAX_HALT_PASSES; past that the rest stays a T_INLINE_HTML token, which no tag accepts.
      *
      * @param string $query
      * @param int $line line number of the query's first line
@@ -280,23 +289,33 @@ class Tokenizer
      */
     private static function lex(string $query, int $line = 1): array
     {
-        $tokens = token_get_all("<?php " . $query);
-        array_shift($tokens);
-        $halted = false;
         $result = [];
-        foreach ($tokens as $token) {
-            if (is_array($token)) {
-                if ($halted && $token[0] === \T_INLINE_HTML) {
-                    array_push($result, ...self::lex($token[1], $token[2] + $line - 1));
-                    continue;
+        $passes = 0;
+        do {
+            $passes++;
+            $tokens = token_get_all("<?php " . $query);
+            $rest   = null;
+            $halted = false;
+            foreach ($tokens as $i => $token) {
+                if ($i === 0) {
+                    continue; // the open tag
                 }
-                if ($token[0] === \T_HALT_COMPILER) {
-                    $halted = true;
+                if (is_array($token)) {
+                    if ($halted && $token[0] === \T_INLINE_HTML && $passes < self::MAX_HALT_PASSES) {
+                        // always the last token: lexing stopped here
+                        $rest = $token[1];
+                        $line = $token[2] + $line - 1;
+                        break;
+                    }
+                    if ($token[0] === \T_HALT_COMPILER) {
+                        $halted = true;
+                    }
+                    $token[2] += $line - 1;
                 }
-                $token[2] += $line - 1;
+                $result[] = $token;
             }
-            $result[] = $token;
-        }
+            $query = $rest;
+        } while ($query !== null);
         return $result;
     }
 

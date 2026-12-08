@@ -36,7 +36,7 @@ class Compiler
         $cname = $tpl->parsePlainArg($tokens, $name);
         $p     = $tpl->parseParams($tokens);
         if ($name) {
-            if ($tpl->getStorage()->getOptions() & \pbFenom::FORCE_INCLUDE) {
+            if (($tpl->getStorage()->getOptions() | $tpl->getExtraOptions()) & \pbFenom::FORCE_INCLUDE) {
                 $_t = $tpl;
                 $recursion = false;
                 while($_t->parent) {
@@ -64,7 +64,7 @@ class Compiler
         // For a static name the resolved Render is the same for the whole render call,
         // but this used to re-enter getTemplate() on every iteration of an enclosing
         // loop. Memoise it per call-site; the temp lives in the closure's scope.
-        $get = '$tpl->getStorage()->getTemplate(' . $cname . ')';
+        $get = '$tpl->getStorage()->getTemplate(' . $cname . $tpl->getExtraOptionsArg() . ')';
         [$pre, $vars, $post] = self::includeScope($tpl, $p);
         if ($name) {
             $get = '(' . $tpl->tmpVar() . ' ??= ' . $get . ')';
@@ -655,7 +655,13 @@ class Compiler
                 $stack[] = var_export($t, true);
             }
             $stack[] = $tpl->dynamic_extends;
-            $body    = '<?php $tpl->getStorage()->display(array(' . implode(', ', $stack) . '), $var); ?>';
+            if ($tpl->getExtraOptions()) {
+                // display() takes no options: the chain inherits this template's own
+                $body = '<?php $tpl->getStorage()->getTemplate(array(' . implode(', ', $stack) . ')'
+                    . $tpl->getExtraOptionsArg() . ')->display($var); ?>';
+            } else {
+                $body = '<?php $tpl->getStorage()->display(array(' . implode(', ', $stack) . '), $var); ?>';
+            }
         } else {
             $child = $tpl;
             while ($child && $child->extends) {

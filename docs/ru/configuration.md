@@ -153,8 +153,18 @@ $fenom->setOptions(pbFenom::SANDBOX);
 $fenom->setOptions(['sandbox' => true, 'disable_methods' => false]);
 ```
 
-Песочницу нужно включать на экземпляре — через `factory()` или `setOptions()`: дополнительный
-аргумент `$options` у `getTemplate()` её не применяет.
+Песочницу можно включить и для одного шаблона, а не для всего экземпляра, — аргументом
+`$options` метода `getTemplate()`:
+
+```php
+$fenom->getTemplate('user.tpl', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)->display($vars);
+```
+
+Опции добавляются к опциям экземпляра (снять опцию так нельзя), шаблон получает отдельный
+артефакт, и всё, до чего он дотягивается, компилируется с теми же опциями: `{include}`,
+`{insert}`, `{extends}`, `{use}`, `{import}` и `{$.fetch()}`. Остальные шаблоны экземпляра
+это не затрагивает. `auto_reload`, `force_compile` и `disable_cache` читаются только с
+экземпляра.
 
 В песочнице шаблон не может:
 

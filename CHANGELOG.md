@@ -54,6 +54,18 @@ Security
   `{autoescape}`, `{cycle:raw}` and `{cycle:escape}` apply to it. It used to `echo` the
   value directly: with `auto_escape` on, `{cycle $a}` printed `<b>x</b>` from
   `['<b>x</b>']` unescaped.
+- The `$options` argument of `getTemplate($name, $options)` is applied. It used to reach
+  the artifact's file name and nothing else (in upstream too): the template was compiled
+  with the instance's options, so
+  `getTemplate('user.tpl', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)` ran `{"abc"|strrev}`
+  and printed `<b>` unescaped. The template is now compiled with the instance's options
+  plus `$options`, and so is everything it reaches: `{insert}`, `{use}`, `{import}`,
+  `{extends}` (static and dynamic), an inlined `{include}`, and the templates a runtime
+  `{include}` or `{$.fetch()}` loads — a sandboxed template cannot step out through an
+  unsandboxed one. Each option set keeps its own artifact. Options can only be added;
+  `auto_reload`, `force_compile` and `disable_cache` are still read from the instance.
+  Code generated without `$options` is unchanged. New: `Template::getExtraOptions()`,
+  `pbFenom::isAllowedFunctionIn()`.
 
 Fixed
 
@@ -75,8 +87,8 @@ Fixed
   what the parent writes to the loop variable is still seen by a later `{include}`,
   `{insert}` still shares the parent's scope, and a closure registered with
   `addFunction()` still gets `$var` by reference. On a 1000-row table a loop without
-  `{include}` costs the same; one `{include}` per row costs a few percent (3–6% in our
-  measurements), still faster than upstream.
+  `{include}` costs the same; one `{include}` per row costs 3–10% (3–6% in one session
+  of measurements, 7–10% in another), still faster than upstream.
 - Template values that upstream's weak-mode calls coerced no longer turn into a
   `TypeError` inside the `strict_types` source: `{if $n in $s}` (and `$n|in:$s`) with
   `$n = 5`, `$s = "12345"` prints `yes` again, `{foreach $a|range:3 as $i}` with
@@ -92,6 +104,9 @@ Fixed
   used to compute `(max - min + 1) / step`, so `range(1..10, 3)` counted 3 of its four
   elements and a negative step counted below zero, and `{foreach ... last=$l}` marked
   `7` as last in `1,4,7,10` (and `10` too). `5..1` still counts 0 and iterates nothing.
+- A range of one element with a zero step no longer loops forever:
+  `{foreach range(1..1, 0) as $i}` never ended (in upstream too), because a zero step
+  means "one jump from min to max" and that jump was zero. It now yields its one element.
 - A recompiled template is no longer served stale from opcache. The artifact is replaced
   with `rename()`, and an opcache that does not revalidate files
   (`opcache.validate_timestamps=0`, or a long `revalidate_freq`) kept the old opcodes for
@@ -118,7 +133,9 @@ Fixed
   as well.
   `{fx __halt_compiler=1 b=2}` failed with `Invalid value for parameter 'b'`, because
   `token_get_all()` stops lexing three tokens after `__halt_compiler`; the rest of the tag
-  is now lexed as well.
+  is now lexed as well, up to `Tokenizer::MAX_HALT_PASSES` (64) times per tag, so a tag
+  that repeats the word thousands of times cannot make the compiler lex its tail over and
+  over.
 - `upper` / `up` and `lower` / `low` convert non-ASCII letters: `{$s|upper}` with
   `$s = "Привет Мир"` printed `Привет Мир` unchanged, because the modifiers were
   `strtoupper()` / `strtolower()`, which touch only ASCII. They are now
@@ -208,6 +225,8 @@ Documentation
 - `mods/length.md` said the modifier works without `mbstring`; it counts with
   `mb_strlen()` in `pbFenom::$charset`, and gives 0 for values that are neither strings,
   arrays nor `Countable`.
+- `ext/extend.md`: a tag compiler that hands the whole `$var` to other code must use
+  `$tag->tpl->getVarExport()` inside `{foreach}`, see the `{foreach}` fix above.
 - `configuration.md`: the cache-signature section no longer mentions disabled functions
   (removed above). The Russian page's option table listed `disable_call` /
   `pbFenom::DENY_CALL`, which do not exist, and lacked `disable_accessor` and

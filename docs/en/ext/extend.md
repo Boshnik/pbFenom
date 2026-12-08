@@ -118,6 +118,19 @@ $fenom->addCompilerSmart(string $compiler, $storage);
 
 `$storage` может быть как классом так и объектом. В данном случае шаблонизатор будет искать метод `tag{$compiler}`, который будет взят в качестве парсера тега.
 
+The generated code reads and writes template variables through the `$var` array. Inside
+`{foreach}` the loop variables are bound to PHP references, so code that hands the whole
+`$var` to something else by value — a callback, another template — must not write a bare
+`$var`: a copy of the array shares the loop variable's element with the loop, and a write in
+the callee changes the loop variable of the caller. Use `$tag->tpl->getVarExport()` in its
+place; outside a loop it returns `$var` itself.
+
+```php
+$fenom->addCompiler('widget', function (pbFenom\Tokenizer $tokens, pbFenom\Tag $tag) {
+    return 'echo render_widget(' . $tag->tpl->getVarExport() . ');';
+});
+```
+
 ## Block compiler
 
 Добавление блочного компилятора осуществяется двумя способами.

@@ -209,6 +209,12 @@ class pbFenom
     private int $_compile_depth = 0;
 
     /**
+     * @var int options of the getTemplate()/compile() call being compiled that the
+     *      instance itself does not have; templates compiled inside it inherit them
+     */
+    private int $_compile_options = 0;
+
+    /**
      * @var ProviderInterface
      */
     private ProviderInterface $_provider;
@@ -863,7 +869,7 @@ class pbFenom
     {
         if (isset($this->_modifiers[$modifier])) {
             return $this->_modifiers[$modifier];
-        } elseif ($this->isAllowedFunction($modifier)) {
+        } elseif ($template ? $this->isAllowedFunctionIn($modifier, $template) : $this->isAllowedFunction($modifier)) {
             return $modifier;
         } else {
             return $this->_loadModifier($modifier, $template);
@@ -919,6 +925,23 @@ class pbFenom
         return ($this->_options & self::DENY_NATIVE_FUNCS)
             ? isset($this->_allowed_funcs[$function])
             : function_exists($function);
+    }
+
+    /**
+     * isAllowedFunction() for a template being compiled. A template may carry
+     * DENY_NATIVE_FUNCS that the instance does not have, when it was requested with
+     * getTemplate($name, $options); the whitelist then applies to it alone.
+     *
+     * @param string $function the function name
+     * @param Template $template
+     * @return bool
+     */
+    public function isAllowedFunctionIn(string $function, Template $template): bool
+    {
+        if ($template->getOptions() & ~$this->_options & self::DENY_NATIVE_FUNCS) {
+            return isset($this->_allowed_funcs[$function]);
+        }
+        return $this->isAllowedFunction($function);
     }
 
     /**
@@ -1128,7 +1151,7 @@ class pbFenom
      */
     public function getRawTemplate(?Template $parent = null): Template
     {
-        return new Template($this, $this->_options, $parent);
+        return new Template($this, $this->_options | $this->_compile_options, $parent);
     }
 
     /**
@@ -1192,6 +1215,12 @@ class pbFenom
     /**
      * Get template by name
      *
+     * $options are added to the instance's options for this template: it is compiled
+     * with them into an artifact of its own, and so is every template it reaches
+     * through {include}, {insert}, {extends}, {use}, {import} and {$.fetch()}. Options
+     * can only be added, not removed. AUTO_RELOAD, FORCE_COMPILE and DISABLE_CACHE
+     * describe how the instance handles its cache and are read from the instance only.
+     *
      * @param string|array $template template name with schema
      * @param int $options additional options and flags
      * @return pbFenom\Render
@@ -1218,14 +1247,14 @@ class pbFenom
             /** @var pbFenom\Template $tpl */
             $tpl = $this->_storage[$key];
             if (($this->_options & self::AUTO_RELOAD) && !$tpl->isValid()) {
-                $compiled = $this->compile($template, true, $options);
+                $compiled = $this->_compileRoot($template, true, $options);
                 return $this->_storage[$key] = $this->_load($template, $options, $compiled);
             } else {
                 return $tpl;
             }
         } elseif ($this->_options & (self::FORCE_COMPILE | self::DISABLE_CACHE)) {
             $store    = !($this->_options & self::DISABLE_CACHE);
-            $compiled = $this->compile($template, $store, $options);
+            $compiled = $this->_compileRoot($template, $store, $options);
             if ($store) {
                 // FORCE_COMPILE writes the artifact and then used to ignore it, rendering
                 // through eval() instead. Including the file we just wrote skips the eval
@@ -1299,7 +1328,7 @@ class pbFenom
             }
         }
 
-        $tpl = $this->compile($template, true, $opts);
+        $tpl = $this->_compileRoot($template, true, $opts);
         if (is_file($path)) {
             $fenom = $this;
             $_tpl  = include($path);
@@ -1308,6 +1337,25 @@ class pbFenom
             }
         }
         return $tpl;
+    }
+
+    /**
+     * compile() for a template requested by name. Such a request may arrive while
+     * another template is being compiled (a tag compiler calling fetch()): it is a
+     * template of its own, not a part of that one, and must not inherit its options.
+     *
+     * @param string[]|string $template
+     * @throws CompileException
+     */
+    private function _compileRoot(array|string $template, bool $store, int $options): Template
+    {
+        $outer = $this->_compile_options;
+        $this->_compile_options = 0;
+        try {
+            return $this->compile($template, $store, $options);
+        } finally {
+            $this->_compile_options = $outer;
+        }
     }
 
     /**
@@ -1502,9 +1550,14 @@ class pbFenom
             );
         }
         $this->_compile_depth++;
+        // {insert}, {use}, {import} and an inlined {include} compile through here or
+        // through getRawTemplate() with no options of their own: keep the outer ones
+        $outer = $this->_compile_options;
+        $this->_compile_options |= $options & ~$this->_options;
         try {
             return $this->_compile($tpl, $store, $options, $compile_dir);
         } finally {
+            $this->_compile_options = $outer;
             $this->_compile_depth--;
         }
     }

@@ -33,7 +33,10 @@ class RangeIterator implements Iterator, Countable
         } elseif($step < 0) {
             $this->current = max($this->min, $this->max);
         } else {
-            $step = $this->max - $this->min;
+            // a zero step means one jump from min to max. When min == max that jump
+            // is zero too and next() never left the element: `1..1|range:0` looped
+            // forever. Step over it instead, so the range yields its one element.
+            $step = ($this->max - $this->min) ?: 1;
             $this->current = $this->min;
         }
         $this->step = $step;
@@ -97,7 +100,7 @@ class RangeIterator implements Iterator, Countable
             return 0; // valid() never holds: 5..1 is an empty range
         }
         // the first element is min (step > 0) or max (step < 0), then one every |step|.
-        // setStep() leaves a zero step only when min == max; don't divide by it.
+        // setStep() never leaves a zero step, but $step is public; don't divide by it.
         // Plain division, not intdiv(): max - min may overflow to float.
         return (int)(($this->max - $this->min) / (abs($this->step) ?: 1)) + 1;
     }

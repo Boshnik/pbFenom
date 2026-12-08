@@ -141,6 +141,21 @@ class StrictTypesTest extends TestCase
         $this->assertSame(array(1, 5, 9), iterator_to_array($range));
     }
 
+    /**
+     * A zero step is one jump from min to max; with min == max next() used to add
+     * zero forever.
+     */
+    public function testZeroStepOnASingleElementRangeTerminates()
+    {
+        $this->assertSame(array(1), iterator_to_array(new RangeIterator(1, 1, 0)));
+        $this->assertSame(1, count(new RangeIterator(1, 1, 0)));
+        $this->assertSame(array(4), iterator_to_array((new RangeIterator(4, 4))->setStep(0)));
+        $this->assertSame(array(1, 3), iterator_to_array(new RangeIterator(1, 3, 0)));
+        $this->assertSame(array(), iterator_to_array(new RangeIterator(3, 1, 0)));
+        $this->exec('{foreach range(1..1, 0) as $i last=$l}{$i}{if $l}L{/if},{/foreach}', array(), '1L,');
+        $this->exec('{foreach range(7..7, 0) as $i}{$i},{/foreach}', array(), '7,');
+    }
+
     public static function providerSteppedLast(): array
     {
         return array(

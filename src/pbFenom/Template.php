@@ -146,6 +146,11 @@ class Template extends Render
     private array $_tag_filters;
 
     /**
+     * @var int options this template was created with that the storage does not have
+     */
+    private int $_extra_options = 0;
+
+    /**
      * @param pbFenom $fenom Template storage
      * @param int $options
      * @param Template $parent
@@ -155,6 +160,7 @@ class Template extends Render
         $this->parent       = $parent;
         $this->_fenom       = $fenom;
         $this->_options     = $options;
+        $this->_extra_options = $options & ~$fenom->getOptions();
         $this->_filters     = $this->_fenom->getFilters();
         $this->_tag_filters = $this->_fenom->getTagFilters();
     }
@@ -354,6 +360,28 @@ class Template extends Render
     public function isStageDone(int $stage_no): bool
     {
         return $this->_compile_stage >= $stage_no;
+    }
+
+    /**
+     * Options this template was requested with on top of the storage's own, see
+     * pbFenom::getTemplate(). Code that looks a template up at render time passes them
+     * on, so the nested template is compiled under the same restrictions.
+     *
+     * @return int
+     */
+    public function getExtraOptions(): int
+    {
+        return $this->_extra_options;
+    }
+
+    /**
+     * ", $options" for a generated getTemplate() call, or nothing when there are none
+     *
+     * @return string
+     */
+    public function getExtraOptionsArg(): string
+    {
+        return $this->_extra_options ? ', ' . $this->_extra_options : '';
     }
 
     /**

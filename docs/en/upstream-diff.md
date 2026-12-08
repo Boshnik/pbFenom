@@ -95,13 +95,13 @@ The two `{foreach}` rows come from different sessions and templates (the second:
 fields per row, pbFenom 1.2.0). In 1.2.0 an `{include}` inside `{foreach}` unbinds the
 loop references for the call, so a nested template cannot write into the parent's loop
 variable: a loop without `{include}` costs the same as in 1.1.0, one `{include}` per row
-costs 3–6% more than in 1.1.0 and stays faster than upstream.
+costs 3–10% more than in 1.1.0 and stays faster than upstream.
 
 ## Code quality
 
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
-| tests | 934 | 1549 |
+| tests | 934 | 1568 |
 | `declare(strict_types=1)` | in no file | in all 19 |
 | static analysis | none | PHPStan level 3, clean |
 | CI | one job, no matrix, no coverage | PHP 8.2 / 8.3 / 8.4 + coverage |
