@@ -8,14 +8,17 @@ use pbFenom\Error\CompileException;
  * An explicit |escape under auto_escape (F6).
  *
  * auto_escape wrapped every output tag in htmlspecialchars(), so {$a|escape} came out
- * escaped twice (`&` → `&amp;amp;`), {$u|escape:'href'} broke the `&` of every accepted
- * link, and {$a|escape:'js'} turned the quotes of its literal into `&quot;`.
+ * escaped twice (`&` → `&amp;amp;`), and {$u|escape:'href'} broke the `&` of every
+ * accepted link.
  *
  * The rule: auto-escaping is left out only when the last operation of the whole output
- * expression is the built-in pbFenom\Modifier::escape applied as a |modifier, so the
- * value printed is exactly what that modifier returned. Decided by the compiler from
- * the expression, never by looking at the string at render time. Anything after the
- * modifier (another modifier, ~, an operator, ?:, ??, brackets), a value that went
+ * expression is the built-in pbFenom\Modifier::escape applied as a |modifier with a
+ * strategy written in the template whose result is safe both as HTML text and inside a
+ * quoted attribute: the default html, attr, href, url, query. The value printed is then
+ * exactly what that modifier returned. Decided by the compiler from the expression,
+ * never by looking at the string at render time. js (its literal keeps bare `"`, which
+ * close a quoted attribute), a strategy in a variable or an expression, anything after
+ * the modifier (another modifier, ~, an operator, ?:, ??, brackets), a value that went
  * through a variable, and a different callable registered as `escape` / `e` are
  * escaped automatically as before.
  */
@@ -39,6 +42,7 @@ class AutoEscapeExplicitTest extends TestCase
             'h'    => '&lt;b&gt;',
             'type' => 'attr',
             'zero' => '',
+            'x'    => 'a onmouseover=alert(1) x',
         ];
     }
 
@@ -70,9 +74,8 @@ class AutoEscapeExplicitTest extends TestCase
             'href rejected'        => ['<a href="{$bad|escape:\'href\'}">', '<a href="">'],
             'url'                  => ['{$a|escape:"url"}', 'a%26b%3C'],
             'query'                => ['{$a|escape:"query"}', 'a%26b%3C'],
-            'js'                   => ['<script>var a = {$a|escape:"js"};</script>', '<script>var a = ' . json_encode(self::A, JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>'],
             'js then html'         => ['<b onclick="f({$c|escape:\'js\'|escape})">', '<b onclick="f(' . htmlspecialchars(json_encode('c"d', JSON_HEX_QUOT), Modifier::HTML_ESCAPE_FLAGS) . ')">'],
-            'strategy in variable' => ['{$a|escape:$type}', self::A_ONCE],
+            'strategy in any case' => ['{$a|escape:"HTML"}{$a|e:\'Attr\'}', self::A_ONCE . self::A_ONCE],
             'charset argument'     => ['{$a|escape:"html":"UTF-8"}', self::A_ONCE],
             'after other modifier' => ['{$a|upper|escape}', 'A&amp;B&lt;'],
             'lower then escape'    => ['{$a|lower|escape}', self::A_ONCE],
@@ -112,6 +115,14 @@ class AutoEscapeExplicitTest extends TestCase
     public static function providerStillAutoEscaped(): array
     {
         return [
+            // js: the literal's bare quotes would close a quoted attribute, so the HTML
+            // escape of auto_escape stays; in <script> it needs {raw} (testJsInScript)
+            'js in attribute'        => ['<b onclick="f({$x|escape:"js"})">', '<b onclick="f(&quot;a onmouseover=alert(1) x&quot;)">'],
+            'js upper case'          => ['<b onclick="f({$x|escape:\'JS\'})">', '<b onclick="f(&quot;a onmouseover=alert(1) x&quot;)">'],
+            'js in script'           => ['<script>var a = {$a|escape:"js"};</script>', '<script>var a = ' . htmlspecialchars(json_encode(self::A, JSON_HEX_TAG | JSON_HEX_AMP), Modifier::HTML_ESCAPE_FLAGS) . ';</script>'],
+            'strategy in variable'   => ['{$a|escape:$type}', self::A_TWICE],
+            'strategy in a string'   => ['{$a|escape:"{$type}"}', self::A_TWICE],
+            'strategy as expression' => ['{$a|escape:("at" ~ "tr")}', self::A_TWICE],
             'modifier after escape'  => ['{$a|escape|upper}', 'A&amp;AMP;B&amp;LT;'],
             'unescape after escape'  => ['{$a|escape|unescape}', self::A_ONCE],
             'concatenation'          => ['{$a|escape ~ $b}', self::A_TWICE . 'x&amp;y'],
@@ -146,6 +157,61 @@ class AutoEscapeExplicitTest extends TestCase
     }
 
     /**
+     * The payload of the review: |escape:'js' in a quoted event-handler attribute, with
+     * the strategy written in the template or held in a variable. Before F6 and after
+     * the fixup the attribute keeps its value; with the strategy skipped it printed
+     * onclick="f("a onmouseover=alert(1) x")" — a new attribute.
+     */
+    public function testJsInAttributeStaysAutoEscaped()
+    {
+        $safe = '<b onclick="f(&quot;a onmouseover=alert(1) x&quot;)">';
+        $this->assertSame($safe, $this->render('<b onclick="f({$x|escape:"js"})">'));
+        $this->assertSame($safe, $this->render('<b onclick="f({$x|escape:$type})">', \pbFenom::AUTO_ESCAPE, ['type' => 'js']));
+        $this->assertSame($safe, $this->render('<b onclick="f({$x|e:$type})">', \pbFenom::AUTO_ESCAPE, ['type' => 'JS']));
+        // a strategy in a variable that turns out safe is escaped twice, never zero times
+        $this->assertSame(self::A_TWICE, $this->render('{$a|escape:$type}', \pbFenom::AUTO_ESCAPE, ['type' => 'html']));
+    }
+
+    /**
+     * js inside <script> under auto_escape: {raw} or {autoescape false} print the literal.
+     */
+    public function testJsInScript()
+    {
+        $literal = '<script>var a = ' . json_encode(self::A, JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>';
+        $this->assertSame($literal, $this->render('<script>var a = {raw $a|escape:"js"};</script>'));
+        $this->assertSame($literal, $this->render('{autoescape false}<script>var a = {$a|escape:"js"};</script>{/autoescape}'));
+        $this->assertSame($literal, $this->render('<script>var a = {$a|escape:"js"};</script>', 0));
+    }
+
+    /**
+     * @return array<string, array{string}> the strategies skipped by auto_escape
+     */
+    public static function providerSafeStrategies(): array
+    {
+        return ['html' => ['html'], 'attr' => ['attr'], 'href' => ['href'], 'url' => ['url'], 'query' => ['query']];
+    }
+
+    /**
+     * Every strategy auto_escape trusts keeps a hostile value inside a quoted attribute:
+     * no `"`, `'`, `<`, `>` in its result and every `&` starts an entity.
+     *
+     * @dataProvider providerSafeStrategies
+     */
+    public function testSafeStrategyInQuotedAttribute(string $strategy)
+    {
+        $payload = 'p" onmouseover=alert(1) x=\' <b>&amp;';
+        $escaped = Modifier::escape($payload, $strategy);
+        $this->assertDoesNotMatchRegularExpression('~["\'<>]|&(?![a-z]+;)~i', $escaped);
+        foreach (["\"", "'"] as $q) {
+            $this->assertSame(
+                "<b title=$q$escaped$q>",
+                $this->render("<b title=$q{\$p|escape:'$strategy'}$q>", \pbFenom::AUTO_ESCAPE, ['p' => $payload])
+            );
+        }
+        $this->assertStringNotContainsString('htmlspecialchars', $this->body("{\$p|escape:\"$strategy\"}"));
+    }
+
+    /**
      * The decision is made at compile time: the artifact of {$a|escape} has no
      * htmlspecialchars() of its own, a compound expression keeps it.
      */
@@ -157,6 +223,8 @@ class AutoEscapeExplicitTest extends TestCase
         $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape|upper}'));
         $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape ~ $b}'));
         $this->assertStringContainsString('htmlspecialchars', $this->body('{$a}'));
+        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape:"js"}'));
+        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape:$type}'));
     }
 
     /**
@@ -167,6 +235,7 @@ class AutoEscapeExplicitTest extends TestCase
     {
         $this->assertSame(self::A_ONCE, $this->render('{raw $a|escape}'));
         $this->assertSame(self::A, $this->render('{raw $a}'));
+        $this->assertSame(json_encode(self::A, JSON_HEX_TAG | JSON_HEX_AMP), $this->render('{raw $a|escape:"js"}'));
         $this->assertSame(self::A_ONCE . '|' . self::A, $this->render('{autoescape false}{$a|escape}|{$a}{/autoescape}'));
         $this->assertSame(self::A_ONCE . '|' . self::A_ONCE, $this->render('{autoescape true}{$a|escape}|{$a}{/autoescape}', 0));
         $this->assertSame(self::A_ONCE . '|' . self::A_ONCE, $this->render('{escape true}{$a|escape}|{$a}{/escape}', 0));

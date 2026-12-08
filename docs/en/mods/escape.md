@@ -84,14 +84,15 @@ supported, as with `html`.
 ## Under `auto_escape`
 
 `auto_escape` HTML-escapes the result of every output tag. A tag whose **last operation** is
-the `escape` modifier (or `e`) is the exception: its result is printed as the modifier
+the `escape` modifier (or `e`) with the strategy `html` (the default), `attr`, `href`, `url`
+or `query` written in the template is the exception: its result is printed as the modifier
 returned it, so it is escaped exactly once.
 
 ```smarty
 {$text|escape}                                 {* escaped once *}
 {$text|lower|escape:'attr'}                    {* once: escape is the last modifier *}
 <a href="{$link|escape:'href'}">               {* once: & stays &amp; *}
-<script>var a = {$text|escape:'js'};</script>  {* the literal as it is *}
+<a href="/search?q={$text|escape:'query'}">    {* the encoded value as it is *}
 ```
 
 The compiler decides it from the expression, never from the value. These are escaped by
@@ -107,17 +108,29 @@ The compiler decides it from the expression, never from the value. These are esc
   `pbFenom\Modifier::escape`: nothing is known about its result. The built-in registered
   under another name counts as `escape`.
 
-The strategy does not matter, `{$text|escape:$type}` included — each returns text that is
-safe in HTML:
+These five return text that is safe both as HTML text and inside a quoted attribute:
+`html`, `attr` and `href` are HTML-escaped by the modifier itself, and the percent-encoding
+of `url` and `query` leaves no quote, space, `<`, `>` or `&` (their output is the same as
+with the second escape). The strategy name is case-insensitive (`'HTML'`).
 
-* `html`, `attr`, `href` — HTML-escaped by the modifier itself;
-* `url`, `query` — percent-encoding leaves no `<`, `>`, `&`, `"` or `'`, so the output is the
-  same as with the second escape;
-* `js` — the literal is printed as it is; a second escape turned its quotes into `&quot;`,
-  which is not JavaScript inside `<script>`. Its own quotes are real `"`, so `js` alone is
-  for `<script>` only. In a quoted event-handler attribute escape it for HTML as well, with
-  or without `auto_escape`: `onclick="f({$text|escape:'js'|escape})"` — the last `escape`
-  is the single HTML escape.
+`js` and a strategy that is not a plain string in the template (`{$text|escape:$type}`,
+`{$text|escape:"{$type}"}`) are auto-escaped as before. The quotes of a `js` literal are a
+bare `"`: printed as they are, `onclick="f({$text|escape:'js'})"` with
+`a onmouseover=alert(1) x` would close the attribute and add a handler. So under
+`auto_escape` a `js` literal comes out HTML-escaped, which is right in an attribute — the
+browser decodes `&quot;` before running the handler — and wrong inside `<script>`, which
+does not decode entities. There print it with `{raw}` or in `{autoescape false}`:
+
+```smarty
+<b onclick="f({$text|escape:'js'})">                   {* auto_escape: correct as is *}
+<script>var a = {raw $text|escape:'js'};</script>      {* auto_escape: raw in <script> *}
+{autoescape false}
+<script>var a = {$text|escape:'js'};</script>
+{/autoescape}
+```
+
+Without `auto_escape` it is the other way round: in an attribute write
+`{$text|escape:'js'|escape}` — `html` is then the last strategy.
 
 `{raw …}`, `{autoescape false}` and the `:raw` tag option print without auto-escaping as
 before, and `{autoescape true}` / `{escape true}` in a template without `auto_escape`

@@ -169,8 +169,15 @@ class Template extends Render
     private int $_extra_options = 0;
 
     /**
+     * The compiled strategy argument of |escape whose result needs no auto_escape: a plain
+     * string literal, any case, as Modifier::escape() lower-cases it
+     */
+    private const SAFE_ESCAPE_STRATEGY = '~^([\'"])(?:html|attr|href|url|query)\1$~iD';
+
+    /**
      * @var string|null the code of the last |modifier call compiled to the built-in
-     *      Modifier::escape, see parseOneModifier() and outExpr()
+     *      Modifier::escape with a strategy from SAFE_ESCAPE_STRATEGY, see
+     *      parseOneModifier() and outExpr()
      */
     private ?string $_escape_call = null;
 
@@ -729,11 +736,13 @@ class Template extends Render
      * Output the expression of a tag: {$a}, {$a|upper}, {func($a)}.
      *
      * auto_escape is left out only when the last operation of the whole expression is
-     * the built-in Modifier::escape applied as a modifier ({$a|escape}, {$a|lower|e:'href'}):
-     * the expression's code is then the very call parseOneModifier() compiled, so nothing
-     * — another modifier, ~, an operator, ?:, ??, brackets — touches the modifier's
-     * result. That result is safe as HTML text for every strategy, and escaping it again
-     * only broke it (`&amp;amp;`, a JS literal in `&quot;`). Decided here, at compile
+     * the built-in Modifier::escape applied as a modifier with a strategy written in the
+     * template and safe in HTML text and in a quoted attribute alike — the default html,
+     * attr, href, url, query ({$a|escape}, {$a|lower|e:'href'}). The expression's code is
+     * then the very call parseOneModifier() compiled, so nothing — another modifier, ~, an
+     * operator, ?:, ??, brackets — touches the modifier's result, and escaping it again
+     * only broke it (`&amp;amp;`). js and a strategy in a variable stay under auto_escape:
+     * a JS literal's bare quotes would close a quoted attribute. Decided here, at compile
      * time, from how the expression was built; the value is never inspected.
      *
      * @param Tokenizer $tokens
@@ -1925,7 +1934,12 @@ class Template extends Render
         } else {
             $value = $mods . $value . ')';
         }
-        if ($escape) {
+        // only a strategy known here whose result is safe both as HTML text and inside a
+        // quoted attribute: html, attr, href (htmlspecialchars()) and url, query
+        // (percent-encoding leaves no quote, space, <, > or &). Not js: the quotes of its
+        // literal are a bare `"`, so onclick="f({$x|escape:'js'})" needs the HTML escape of
+        // auto_escape. Not a strategy in a variable, an expression or a string with {$…}.
+        if ($escape && (!$args || preg_match(self::SAFE_ESCAPE_STRATEGY, $args[0]))) {
             $this->_escape_call = $value;
         }
         return $value;

@@ -33,16 +33,18 @@ Properties of the engine worth knowing when deploying it:
   without a scheme pass, anything else becomes `''`. See [the escape modifier](docs/en/mods/escape.md)
   for the available strategies.
 * **An explicit `|escape` is not escaped again by `auto_escape`** (since 1.3.0) — only when
-  it is the last operation of the tag: `{$x|escape}`, `{$x|lower|e:'attr'}`,
-  `{$url|escape:'href'}` print the modifier's result, escaped once. The compiler decides
-  this from the expression, never from the value. Anything applied after the modifier
-  (another modifier, `~`, an operator, `?:`, `??`, brackets), `{escape($x)}` called as a
-  function, a value passed through a variable or an `{include}` parameter, and a modifier
-  registered as `escape` / `e` that is not the built-in `pbFenom\Modifier::escape` are
-  auto-escaped as before. Every strategy returns text safe in HTML, but `|escape:'js'` keeps
-  the `"` of its literal: it is for `<script>` only, and in a quoted attribute such as
-  `onclick="…"` it must be `{$x|escape:'js'|escape}` (before 1.3.0 the second escape of
-  `auto_escape` covered that case).
+  it is the last operation of the tag and its strategy, written in the template, is safe
+  both as HTML text and in a quoted attribute: `html` (the default), `attr`, `href`, `url`,
+  `query`. `{$x|escape}`, `{$x|lower|e:'attr'}`, `{$url|escape:'href'}` print the
+  modifier's result, escaped once. The compiler decides this from the expression, never
+  from the value. `|escape:'js'`, a strategy in a variable (`|escape:$type`), anything
+  applied after the modifier (another modifier, `~`, an operator, `?:`, `??`, brackets),
+  `{escape($x)}` called as a function, a value passed through a variable or an `{include}`
+  parameter, and a modifier registered as `escape` / `e` that is not the built-in
+  `pbFenom\Modifier::escape` are auto-escaped as before. A `js` literal keeps bare `"`
+  quotes that would close a quoted attribute (`onclick="f({$x|escape:'js'})"`), so under
+  `auto_escape` it stays HTML-escaped — right in an attribute; inside `<script>` print it
+  with `{raw $x|escape:'js'}` or in `{autoescape false}`.
 
 ## Untrusted template authors
 

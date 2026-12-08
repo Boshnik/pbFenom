@@ -306,23 +306,24 @@ Fixed
   change once.
 - Under `auto_escape` an explicit `|escape` was escaped a second time: every output tag went
   through `htmlspecialchars()` whatever its expression, so `{$a|escape}` printed `a&amp;amp;b`
-  for `a&b`, `{$url|escape:'href'}` broke the `&` of every accepted link, and
-  `{$a|escape:'js'}` printed its literal as `&quot;…&quot;`, which is not JavaScript inside
-  `<script>`. Auto-escaping is now left out when the last operation of the tag's expression
-  is the built-in `pbFenom\Modifier::escape` applied as a modifier (`{$a|escape}`, `{$a|e}`,
-  `{$a|lower|escape:'attr'}`, any strategy, also one in a variable). The compiler decides
-  this from the expression; the value is never inspected. Everything else is auto-escaped as
-  before: a modifier after `|escape` (`{$a|escape|upper}`), `~`, an operator, `?:`, `??` or
+  for `a&b` and `{$url|escape:'href'}` broke the `&` of every accepted link. Auto-escaping
+  is now left out when the last operation of the tag's expression is the built-in
+  `pbFenom\Modifier::escape` applied as a modifier with a strategy written in the template
+  whose result is safe both as HTML text and in a quoted attribute: `html` (the default),
+  `attr`, `href`, `url`, `query`, in any case (`{$a|escape}`, `{$a|e}`,
+  `{$a|lower|escape:'attr'}`). The compiler decides this from the expression; the value is
+  never inspected. Everything else is auto-escaped as before: `|escape:'js'` (the bare `"`
+  of its literal would close `onclick="…"`; inside `<script>` print it with `{raw}` or in
+  `{autoescape false}`), a strategy in a variable or an expression (`|escape:$type`), a
+  modifier after `|escape` (`{$a|escape|upper}`), `~`, an operator, `?:`, `??` or
   brackets (`{$a|escape ~ $b}`, `{$a ?? $b|escape}`, `{($a|escape)}`), `{escape($a)}` called as
   a function, a value that went through a variable (`{set $x = $a|escape}{$x}`, an
   `{include}` parameter), and a callable other than the built-in registered as `escape` /
   `e` with `addModifier()` (the built-in under another name counts). `{autoescape true}` and
   `{escape true}` follow the same rule; `{raw}`, `{autoescape false}`, `:raw` and
   `|unescape` are unchanged, and without `auto_escape` nothing changes. **Output change**
-  under `auto_escape` for tags that end in `|escape`: the modifier's result, escaped once.
-  `|escape:'js'` inside a quoted attribute (`onclick="f({$a|escape:'js'})"`) relied on the
-  second escape for the `"` of its literal, which `js` is not meant for: write
-  `{$a|escape:'js'|escape}` there.
+  under `auto_escape` for tags that end in `|escape` with one of those five strategies: the
+  modifier's result, escaped once.
 
 Changed
 

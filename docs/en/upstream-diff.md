@@ -60,7 +60,7 @@ the normal case: editing chunks is not an administrator-only right.
 | `strip` + non-UTF-8 template | the whole output is silently empty | text preserved |
 | `addFunctionSmart()` with a closure | TypeError — strings only | any callable |
 | `{$x\|escape}` when `$x` is null | TypeError — the 3.0.0 typing made an empty variable fatal | escapes to `""`, as before 3.0.0 |
-| `{$x\|escape}` under `auto_escape` | escaped twice: `a&b` → `a&amp;amp;b`, `\|escape:'js'` → `&quot;…&quot;` | escaped once: a tag that ends in the built-in `\|escape` is not escaped again ([escape](./mods/escape.md#under-auto_escape)) |
+| `{$x\|escape}` under `auto_escape` | escaped twice: `a&b` → `a&amp;amp;b`, `&` of a link broken | escaped once: a tag that ends in the built-in `\|escape` with `html`, `attr`, `href`, `url` or `query` is not escaped again; `js` and `\|escape:$type` are, as before ([escape](./mods/escape.md#under-auto_escape)) |
 | `getModifier('x')` with one argument | TypeError on its own default | works |
 | recompiled template, opcache without revalidation | no `opcache_invalidate()` — the old opcodes can be served | invalidated after the write |
 | exception inside `{set}`, `{filter}`, a block function | output buffers left open | buffers the render opened are closed |
@@ -184,8 +184,6 @@ accessors, the BSD-3-Clause license.
   custom tag that reads a variable through `?->` must use `parseReadVariable()`;
 * a variable after a unary operator cannot be assigned to: `{-$a = 5}` is a
   `CompileException`, write `{-($a = 5)}`;
-* under `auto_escape`, `{$x|escape:'js'}` inside a quoted attribute (`onclick="…"`) relied on
-  the second escape for its quotes: write `{$x|escape:'js'|escape}` there;
 * some templates print something else, because the old output was a bug: a ternary after
   arithmetic, a comparison, `&&` or `||` tests the whole condition; `in` no longer finds a
   float or a bool among the keys; `is odd`/`is even` cast to an integer; `is iterable` is
@@ -194,8 +192,8 @@ accessors, the BSD-3-Clause license.
   template no longer changes `{foreach}` `index=`/`first=`/`last=`; a smart function's
   skipped nullable parameter gets `null`; text filters no longer receive empty strings;
   `{-$a?}` prints the value of `-$a`, like `{$a + 1?}`; `{continue}` advances `index=` and
-  `first=` of `{foreach}` and `{for}`; under `auto_escape` a tag that ends in `|escape` is
-  escaped once;
+  `first=` of `{foreach}` and `{for}`; under `auto_escape` a tag that ends in `|escape`
+  (not `js`, not a strategy in a variable) is escaped once;
 * the cache format is 4: everything is recompiled once, `clearAllCompiles()` removes the
   old files.
 
