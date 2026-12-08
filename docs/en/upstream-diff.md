@@ -111,7 +111,7 @@ costs 3–10% more than in 1.1.0 and stays faster than upstream.
 
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
-| tests | 934 | 1568 |
+| tests | 934 | 1654 |
 | `declare(strict_types=1)` | in no file | in all 19 |
 | static analysis | none | PHPStan level 3, clean |
 | CI | one job, no matrix, no coverage | PHP 8.2 / 8.3 / 8.4 + coverage |

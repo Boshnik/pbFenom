@@ -6,3 +6,4 @@
 /tests/resources/compile/*
 !/tests/resources/compile/.gitkeep
 .idea/
+/PLAN.md

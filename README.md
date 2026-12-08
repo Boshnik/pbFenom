@@ -91,7 +91,12 @@ the bitwise `&` and reserved words as keys (`{$i.static}`) compile on PHP 8.1+ �
 `upper`/`lower` convert non-ASCII letters (`ext-mbstring` is required) ·
 `{foreach ... last=}` over a stepped `range()` marks the right element ·
 `ereplace`/`esplit` with an invalid pattern return the value instead of a `TypeError` ·
-a tag with an unclosed string fails in milliseconds instead of quadratic time.
+a tag with an unclosed string fails in milliseconds instead of quadratic time ·
+printing a range with a step (`{range(1..10, -3)}`), `{$s|split:""}` and `{cycle []}`
+no longer end the render with a PHP engine error · a negative `{cycle}` index counts from
+the end · `range(1..1, 0)` no longer loops forever · `{extends}` with an unknown provider
+or a missing parent is a `CompileException` naming the template and line, and so are the
+messages for unclosed tags · `compileAll()` drops the instance's stale in-memory templates.
 
 ### Added in 1.2.0
 
@@ -135,7 +140,7 @@ upstream (by 16–24% in two measurements on different templates).
 composer install && vendor/bin/phpunit
 ```
 
-1568 tests, 3281 assertions in the last full run.
+1654 tests, 3456 assertions in the last full run.
 
 ## License
 
