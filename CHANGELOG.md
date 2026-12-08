@@ -63,6 +63,20 @@ Fixed
   `{$arr}` with an array prints `Array` with the same "Array to string conversion"
   warning as without `auto_escape`, instead of a fatal `TypeError`. The escaped value is
   now cast to string before `htmlspecialchars()`.
+- A nested template no longer writes into the parent's `{foreach}` variable, which 1.1.0
+  broke when it bound the loop key and value to local PHP references: a copy of `$var`
+  shares a referenced element, so with `child.tpl` doing `{set $row = "LEAK"}`,
+  `{foreach $list as $row}{include "child.tpl"}[{$row}]{/foreach}` printed
+  `[LEAK][LEAK]` instead of `[a][b]`, and the leak outlived the loop. The same went for
+  the key, `FORCE_INCLUDE`, `{$.fetch()}`, accessor callbacks and functions registered
+  by name, which receive `$var` by value. The optimisation stays: the locals are now
+  unset after the loop (also in `{foreachelse}`), `{include}` unbinds them for the
+  duration of the call and binds them again afterwards, and the other consumers get
+  the loop variables as plain values ahead of `$var`. Behaviour is upstream's again:
+  what the parent writes to the loop variable is still seen by a later `{include}`,
+  `{insert}` still shares the parent's scope, and a closure registered with
+  `addFunction()` still gets `$var` by reference. Cost on a 1000-row table: none
+  measurable; with one `{include}` per row, about 3%.
 
 ## pbFenom 1.1.0
 

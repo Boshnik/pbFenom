@@ -50,10 +50,11 @@ class Compiler
                     $inc->load($name, true);
                     $tpl->addDepend($inc);
                     $var = $tpl->tmpVar();
-                    if ($p) {
-                        return $var . ' = $var; $var = ' . self::toArray($p) . ' + $var; ?>' . $inc->getBody() . '<?php $var = ' . $var . '; unset(' . $var . ');';
+                    [$pre, $vars, $post] = self::includeScope($tpl, $p);
+                    if ($vars !== '$var') {
+                        return $pre . $var . ' = $var; $var = ' . $vars . '; ?>' . $inc->getBody() . '<?php $var = ' . $var . '; unset(' . $var . ');' . $post;
                     } else {
-                        return $var . ' = $var; ?>' . $inc->getBody() . '<?php $var = ' . $var . '; unset(' . $var . ');';
+                        return $pre . $var . ' = $var; ?>' . $inc->getBody() . '<?php $var = ' . $var . '; unset(' . $var . ');' . $post;
                     }
                 }
             } elseif (!$tpl->getStorage()->templateExists($name)) {
@@ -64,14 +65,49 @@ class Compiler
         // but this used to re-enter getTemplate() on every iteration of an enclosing
         // loop. Memoise it per call-site; the temp lives in the closure's scope.
         $get = '$tpl->getStorage()->getTemplate(' . $cname . ')';
+        [$pre, $vars, $post] = self::includeScope($tpl, $p);
         if ($name) {
             $get = '(' . $tpl->tmpVar() . ' ??= ' . $get . ')';
+        } elseif ($pre) {
+            // a dynamic name may read the loop variable: resolve it before unbinding
+            $render = $tpl->tmpVar();
+            $pre    = $render . ' = ' . $get . '; ' . $pre;
+            $get    = $render;
         }
-        if ($p) {
-            return $get . '->display(' . self::toArray($p) . ' + $var);';
-        } else {
-            return $get . '->display($var);';
+        return $pre . $get . '->display(' . $vars . ');' . $post;
+    }
+
+    /**
+     * How an {include} hands $var to the nested template while {foreach} aliases
+     * are active. $var then holds references shared with the loop's locals, and a
+     * copy of $var shares a referenced element, so a write in the child reached the
+     * parent. The locals are unset for the duration of the include — an element
+     * referenced from nowhere else is copied as a plain value — and bound again
+     * afterwards; the parameters are evaluated first, while the locals still exist.
+     * Cheaper than building a copy of $var on every iteration.
+     *
+     * @param array<string, string> $params
+     * @return array{string, string, string} code before, the $var expression, code after
+     */
+    private static function includeScope(Template $tpl, array $params): array
+    {
+        $locals = $tpl->getVarLocals();
+        if (!$locals) {
+            return array('', $params ? self::toArray($params) . ' + $var' : '$var', '');
         }
+        $pre  = '';
+        $vars = '$var';
+        if ($params) {
+            $args = $tpl->tmpVar();
+            $pre  = $args . ' = ' . self::toArray($params) . '; ';
+            $vars = $args . ' + $var';
+        }
+        $pre .= 'unset(' . implode(', ', $locals) . '); ';
+        $post = '';
+        foreach ($locals as $name => $local) {
+            $post .= ' ' . $local . ' = &$var[' . var_export($name, true) . '];';
+        }
+        return array($pre, $vars, $post);
     }
 
     /**
@@ -190,14 +226,19 @@ class Compiler
         }
         // Reading $var["row"]["name"] costs two hash lookups per access. Binding the
         // loop variable to a local *reference* costs one, and because it is a
-        // reference $var["row"] stays in sync for {include}, macros and $.tpl.
+        // reference $var["row"] stays in sync for {insert}, blocks and $.tpl. Code
+        // that gets $var by value receives Template::getVarExport() instead, and the
+        // locals are unset after the loop: a copy of $var shares a referenced
+        // element, which let a nested template write into the parent's variable.
         $scope["aliases"] = array();
+        $scope["locals"]  = array();
         foreach (array("value", "key") as $slot) {
             if ($scope[$slot] && preg_match('/^\$var\["(\w+)"\]$/', $scope[$slot], $m)) {
                 $local = $scope->tpl->tmpVar();
                 $scope["before"][] = "$local = &{$scope[$slot]}";
                 $scope[$slot]      = $local;
                 $scope["aliases"][] = $m[1];
+                $scope["locals"][]  = $local;
                 $scope->tpl->pushVarAlias($m[1], $local);
             }
         }
@@ -334,7 +375,7 @@ class Compiler
         }
         $scope["aliases"] = array();
         $after = $scope["after"]  ? implode("; ", $scope["after"]) . ";" : "";
-        return " {$after} } } else {";
+        return " {$after} } " . self::foreachUnset($scope) . "} else {";
     }
 
     /**
@@ -404,8 +445,17 @@ class Compiler
             return '}';
         } else {
             $after = $scope["after"]  ? implode("; ", $scope["after"]) . ";" : "";
-            return " {$after} } }";
+            return " {$after} } " . self::foreachUnset($scope) . "}";
         }
+    }
+
+    /**
+     * Drop the loop's local references once the loop is over. $var keeps the last
+     * value, and an element referenced from nowhere else is copied as a plain value.
+     */
+    private static function foreachUnset(Tag $scope): string
+    {
+        return $scope["locals"] ? 'unset(' . implode(', ', $scope["locals"]) . '); ' : '';
     }
 
     /**
@@ -747,7 +797,7 @@ class Compiler
     public static function stdFuncParser(Tokenizer $tokens, Tag $tag): string
     {
         if(is_string($tag->callback)) {
-            return $tag->out($tag->callback . "(" . self::toArray($tag->tpl->parseParams($tokens)) . ', $tpl, $var)');
+            return $tag->out($tag->callback . "(" . self::toArray($tag->tpl->parseParams($tokens)) . ', $tpl, ' . $tag->tpl->getVarExport() . ')');
         } else {
             return '$info = $tpl->getStorage()->getTag('.var_export($tag->name, true).');'.PHP_EOL.
             $tag->out('call_user_func_array($info["function"], array('.self::toArray($tag->tpl->parseParams($tokens)).', $tpl, &$var))');
@@ -820,7 +870,7 @@ class Compiler
     {
         $tag->restore(\pbFenom::AUTO_ESCAPE);
         if(is_string($tag->callback)) {
-            return $tag->out($tag->callback . "(" . $tag["params"] . ', ob_get_clean(), $tpl, $var)');
+            return $tag->out($tag->callback . "(" . $tag["params"] . ', ob_get_clean(), $tpl, ' . $tag->tpl->getVarExport() . ')');
         } else {
             return '$info = $tpl->getStorage()->getTag('.var_export($tag->name, true).');'.PHP_EOL.
             $tag->out('call_user_func_array($info["function"], array(' . $tag["params"] . ', ob_get_clean(), $tpl, &$var))');

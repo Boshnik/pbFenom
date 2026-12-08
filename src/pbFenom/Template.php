@@ -1094,6 +1094,40 @@ class Template extends Render
     }
 
     /**
+     * Active aliases, template var name => PHP local holding the reference.
+     *
+     * @return array<string, string>
+     */
+    public function getVarLocals(): array
+    {
+        $locals = [];
+        foreach ($this->_var_aliases as $name => $stack) {
+            $locals[(string)$name] = (string)end($stack);
+        }
+        return $locals;
+    }
+
+    /**
+     * PHP expression that hands $var to other code by value ({include}, $.fetch(),
+     * callbacks). While a {foreach} alias is active $var holds a *reference* to the
+     * local, and a copy of $var shares that element, so a write in the callee would
+     * reach the parent's loop variable. The active aliases are therefore passed as
+     * plain values ahead of $var, which hides the referenced elements. {include}
+     * is a statement and unbinds the locals instead (Compiler::includeScope()).
+     */
+    public function getVarExport(): string
+    {
+        if (!$this->_var_aliases) {
+            return '$var';
+        }
+        $pairs = [];
+        foreach ($this->getVarLocals() as $name => $local) {
+            $pairs[] = var_export($name, true) . ' => ' . $local;
+        }
+        return 'array(' . implode(', ', $pairs) . ') + $var';
+    }
+
+    /**
      * Parse variable name: $a, $a.b, $a.b['c'], $a:index
      * @param Tokenizer $tokens
      * @param string|null $var
@@ -1186,7 +1220,7 @@ class Template extends Render
                 if (isset($parser['callback'])) {
                     $tokens->next();
                     return 'call_user_func($tpl->getStorage()->getAccessor(' . var_export($accessor, true) .
-                    ', "callback"), ' . var_export($accessor, true) . ', $tpl, $var)';
+                    ', "callback"), ' . var_export($accessor, true) . ', $tpl, ' . $this->getVarExport() . ')';
                 } else {
                     return call_user_func_array(
                         $parser['parser'], [

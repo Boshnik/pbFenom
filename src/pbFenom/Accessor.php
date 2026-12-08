@@ -240,13 +240,13 @@ class Accessor {
                 throw new \RuntimeException("Template $static not found");
             }
         }
-        $vars = '$var';
+        $vars = $tpl->getVarExport();
         if($tokens->is(',')) {
             $tokens->next();
             if($tokens->is('[')){
-                $vars = $tpl->parseArray($tokens) . ' + $var';
+                $vars = $tpl->parseArray($tokens) . ' + ' . $vars;
             } elseif($tokens->is(T_VARIABLE)){
-                $vars = $tpl->parseExpr($tokens) . ' + $var';
+                $vars = $tpl->parseExpr($tokens) . ' + ' . $vars;
             } elseif(!$tokens->is(')')) {
                 throw new UnexpectedTokenException($tokens, null, 'an array or a variable');
             }
