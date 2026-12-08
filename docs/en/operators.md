@@ -204,6 +204,23 @@ A ternary operator after `??` tests the whole `??` expression, as in PHP:
 Only the operand itself is checked quietly. A dynamic key is read as usual, so in
 `{$list[$key] ?? "none"}` a missing `$key` still raises a notice.
 
+### Nullsafe operator
+
+* `$a?->b` - the property `b` of `$a`, or `null` if `$a` is `null`
+* `$a?->b()` - calls the method `b()` of `$a`, or gives `null` if `$a` is `null`
+
+As in PHP, a `null` on the left skips the rest of the chain, method arguments included.
+It pairs with `??` for a default:
+
+```smarty
+{$user?->profile?->name ?? "guest"}  {* "guest" if $user, its profile or the name is null *}
+{$page?->getParent()?->title}
+```
+
+A nullsafe path is read-only: an assignment (`=`, `+=`, `??=`, `~=`, `[]=`), `++`/`--`,
+`{set}`, `{unset}` or a loop variable through `?->` is a `CompileException`. A call through
+`?->` is refused by `disable_methods`, like one through `->`; see [syntax](./syntax.md#variable).
+
 ### Test operator
 
 Tests can be negated by using the `is not` operator.

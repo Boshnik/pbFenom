@@ -42,6 +42,11 @@ class Template extends Render
     const MAX_TAG_END_ATTEMPTS = 1000;
 
     /**
+     * Error for a write through the nullsafe operator: {set $a?->b = 1}, {$a?->b++} …
+     */
+    const NULLSAFE_WRITE = "Can't use the nullsafe operator ?-> in write context";
+
+    /**
      * Disable array parser.
      */
     const DENY_ARRAY = 1;
@@ -890,6 +895,7 @@ class Template extends Render
     {
         $exp  = array();
         $var  = false; // last term was: true - variable, false - mixed
+        $nullsafe = false; // last term was a plain path through ?->: checked like a variable, never written
         $op   = false; // last exp was operator
         $cond = false; // was comparison operator
         $coalesce = false; // was ?? since $start
@@ -898,8 +904,12 @@ class Template extends Render
         $check_start = 0; // first item a check operator ($a?, $a!) tests: also after the last &&, ||
         while ($tokens->valid()) {
             // parse term
-            $term = $this->parseTerm($tokens, $var, -1); // term of the expression
+            $term = $this->parseTerm($tokens, $var, -1, $nullsafe); // term of the expression
             if ($term !== "") {
+                // a plain path through ?-> cannot be written to (parseTerm() refuses that),
+                // but it is checked like a plain variable: isset($a?->b) and
+                // empty($a?->b) are valid PHP and quiet on a missing property
+                $var = $var || $nullsafe;
                 if ($tokens->is('~') && !$tokens->isNext('=')) {
                     // concatenation takes its operands before any other binary operator
                     $term = $this->parseConcat($tokens, $term);
@@ -1005,7 +1015,7 @@ class Template extends Render
             throw new UnexpectedTokenException($tokens);
         }
 
-        if (count($exp) == 1 && $var) {
+        if (count($exp) == 1 && $var && !$nullsafe) {
             $is_var = true;
         }
         return implode(' ', $exp);
@@ -1017,11 +1027,14 @@ class Template extends Render
      * @param Tokenizer $tokens
      * @param bool $is_var is parsed term - plain variable
      * @param int $allows
+     * @param bool $nullsafe is parsed term a plain variable path through ?-> ({$a?->b}): read-only,
+     *                       so $is_var is false, but it may be checked with isset()/empty()
      * @return string
      */
-    public function parseTerm(Tokenizer $tokens, ?bool &$is_var = false, int $allows = -1): string
+    public function parseTerm(Tokenizer $tokens, ?bool &$is_var = false, int $allows = -1, ?bool &$nullsafe = false): string
     {
         $is_var = false;
+        $nullsafe = false;
         if ($tokens->is(Tokenizer::MACRO_UNARY)) {
             $unary = $tokens->getAndNext();
         } else {
@@ -1044,7 +1057,9 @@ class Template extends Render
             case '$':
                 $code = $this->parseAccessor($tokens, $is_var);
                 if (!$is_var) {
-                    if($tokens->is(T_OBJECT_OPERATOR)) {
+                    // an accessor that ends in a ?-> path ({$.probe?->run()}) is not a
+                    // variable either, so the call after it is checked here
+                    if($tokens->is(T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR) || $this->isMethodCallNext($tokens)) {
                         if ($this->_options & pbFenom::DENY_METHODS) {
                             throw new \LogicException("Forbidden to call methods");
                         }
@@ -1057,13 +1072,19 @@ class Template extends Render
             /* no break */
             case T_VARIABLE:
                 if (!isset($code)) {
-                    $code = $this->parseVariable($tokens);
+                    $code = $this->parseReadVariable($tokens, null, $nullsafe);
                 }
-                if ($tokens->is("(") && $tokens->hasBackList(T_STRING, T_OBJECT_OPERATOR)) {
+                if ($this->isMethodCallNext($tokens)) {
                     if ($this->_options & pbFenom::DENY_METHODS) {
                         throw new \LogicException("Forbidden to call methods");
                     }
+                    $nullsafe = false;
                     $code = $unary . $this->parseChain($tokens, $code);
+                } elseif ($nullsafe && ($tokens->is(Tokenizer::MACRO_INCDEC, Tokenizer::MACRO_EQUALS)
+                        || ($tokens->is('[') && $tokens->isNext(']')) || ($tokens->is('~') && $tokens->isNext('=')))) {
+                    // PHP refuses ?-> in a write context when it compiles the template, with a
+                    // fatal error: refuse it here in every mode, FORCE_VERIFY included
+                    throw new InvalidUsageException(self::NULLSAFE_WRITE);
                 } elseif ($tokens->is(Tokenizer::MACRO_INCDEC)) {
                     if ($this->_options & pbFenom::FORCE_VERIFY) {
                         $code = $unary . '(isset(' . $code . ') ? ' . $code . $tokens->getAndNext() . ' : null)';
@@ -1072,7 +1093,12 @@ class Template extends Render
                     }
                 } else {
                     if ($this->_options & pbFenom::FORCE_VERIFY) {
+                        $nullsafe = false;
                         $code = $unary . '(isset(' . $code . ') ? ' . $code . ' : null)';
+                    } elseif ($nullsafe) {
+                        // isset(-$a?->b) is not PHP: a unary operator makes it an expression
+                        $nullsafe = $unary === '';
+                        $code     = $unary . $code;
                     } else {
                         $is_var = true;
                         $code   = $unary . $code;
@@ -1120,7 +1146,7 @@ class Template extends Render
             case T_EMPTY:
                 $func = $tokens->getAndNext();
                 if ($tokens->is("(") && $tokens->isNext(T_VARIABLE)) {
-                    $code = $unary . $func . "(" . $this->parseVariable($tokens->next()) . ")";
+                    $code = $unary . $func . "(" . $this->parseReadVariable($tokens->next()) . ")";
                     $tokens->need(')')->next();
                 } else {
                     throw new TokenizeException("Unexpected token " . $tokens->getNext() . ", isset() and empty() accept only variables");
@@ -1142,6 +1168,7 @@ class Template extends Render
         if (($allows & self::TERM_MODS) && $this->isModifierNext($tokens)) {
             $code   = $this->parseModifier($tokens, $code);
             $is_var = false;
+            $nullsafe = false;
         }
         if (($allows & self::TERM_RANGE) && $tokens->is('.') && $tokens->isNext('.')) {
             $tokens->next()->next();
@@ -1160,6 +1187,7 @@ class Template extends Render
                 $code = $this->parseModifier($tokens, $code);
             }
             $is_var = false;
+            $nullsafe = false;
         }
         return $code;
     }
@@ -1174,6 +1202,18 @@ class Template extends Render
     private function isModifierNext(Tokenizer $tokens): bool
     {
         return $tokens->is('|') && $tokens->isNext(Tokenizer::MACRO_STRING, '\\');
+    }
+
+    /**
+     * Whether the current token is the "(" of a method call: one after ->name or ?->name.
+     *
+     * @param Tokenizer $tokens
+     * @return bool
+     */
+    private function isMethodCallNext(Tokenizer $tokens): bool
+    {
+        return $tokens->is('(') && ($tokens->hasBackList(T_STRING, T_OBJECT_OPERATOR)
+                || $tokens->hasBackList(T_STRING, T_NULLSAFE_OBJECT_OPERATOR));
     }
 
     /**
@@ -1208,7 +1248,7 @@ class Template extends Render
     }
 
     /**
-     * Parse call-chunks: $var->func()->func()->prop->func()->...
+     * Parse call-chunks: $var->func()->func()->prop->func()->..., with ?-> as well
      * @param Tokenizer $tokens
      * @param string $code start point (it is $var)
      * @return string
@@ -1226,14 +1266,17 @@ class Template extends Render
                 }
                 $code .= $this->parseArgs($tokens);
             }
-            if ($tokens->is(T_OBJECT_OPERATOR) && $tokens->isNext(T_STRING)) {
-                $code .= '->' . $tokens->next()->getAndNext();
+            if ($tokens->is(T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR)) {
+                // the operator must be followed by a name: {mk()->5} used to loop here
+                // forever, the loop going on at a "->" it never took
+                $code .= $tokens->getAndNext() . $tokens->get(T_STRING);
+                $tokens->next();
             }
             if ($tokens->current() === "." || $tokens->current() === "[") {
                 $code = substr($code, 0, -strlen($tokens->prevToken()[1]));
-                $code .= $this->parseVariable($tokens, $tokens->prevToken()[1]);
+                $code .= $this->parseReadVariable($tokens, $tokens->prevToken()[1]);
             }
-        } while ($tokens->is('(', T_OBJECT_OPERATOR));
+        } while ($tokens->is('(', T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR));
 
         return $code;
     }
@@ -1333,13 +1376,49 @@ class Template extends Render
 
     /**
      * Parse variable name: $a, $a.b, $a.b['c'], $a:index
+     *
+     * The variable may be written to, so the nullsafe operator ?-> is refused in it: PHP
+     * refuses $a?->b = 1, $a?->b++, unset($a?->b) and a reference to $a?->b with a fatal
+     * error when it compiles the template. A variable that is only read is parsed with
+     * parseReadVariable().
+     *
      * @param Tokenizer $tokens
      * @param string|null $var
      * @return string|null
      * @throws CompileException
+     * @throws InvalidUsageException on ?->
      */
     public function parseVariable(Tokenizer $tokens, ?string $var = null): ?string
     {
+        return $this->_parseVariable($tokens, $var, false, $nullsafe);
+    }
+
+    /**
+     * Parse a variable that is only read: like parseVariable(), and the nullsafe operator
+     * ?-> is accepted as well, {$user?->profile?->name}.
+     *
+     * @param Tokenizer $tokens
+     * @param string|null $var
+     * @param bool $nullsafe whether the path has a ?-> of its own (one inside [...] does
+     *                       not count): the caller must not write to it then
+     * @return string|null
+     * @throws CompileException
+     */
+    public function parseReadVariable(Tokenizer $tokens, ?string $var = null, ?bool &$nullsafe = false): ?string
+    {
+        return $this->_parseVariable($tokens, $var, true, $nullsafe);
+    }
+
+    /**
+     * @param Tokenizer $tokens
+     * @param string|null $var
+     * @param bool $read whether ?-> is accepted
+     * @param bool|null $nullsafe set to whether the path has a ?->
+     * @return string|null
+     */
+    private function _parseVariable(Tokenizer $tokens, ?string $var, bool $read, ?bool &$nullsafe): ?string
+    {
+        $nullsafe = false;
         if (!$var) {
             if ($tokens->isNext('@')) {
 //                $v = $tokens->get(T_VARIABLE);
@@ -1394,6 +1473,13 @@ class Template extends Render
             } elseif ($t === T_OBJECT_OPERATOR) {
                 $var .= "->" . $tokens->getNext(T_STRING);
                 $tokens->next();
+            } elseif ($t === T_NULLSAFE_OBJECT_OPERATOR) {
+                if (!$read) {
+                    throw new InvalidUsageException(self::NULLSAFE_WRITE);
+                }
+                $var .= "?->" . $tokens->getNext(T_STRING);
+                $tokens->next();
+                $nullsafe = true;
             } else {
                 break;
             }

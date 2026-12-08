@@ -40,8 +40,10 @@ class Accessor {
      */
     public static function parserVar(string $var, Tokenizer $tokens, Template $tpl, bool &$is_var): string
     {
-        $is_var = true;
-        return $tpl->parseVariable($tokens, $var);
+        // a path through ?-> ({$.user?->name}) is read-only, so it is not a variable
+        $var    = $tpl->parseReadVariable($tokens, $var, $nullsafe);
+        $is_var = !$nullsafe;
+        return $var;
     }
 
     /**
@@ -91,7 +93,7 @@ class Accessor {
     {
         $name = $tokens->prevToken()[Tokenizer::TEXT];
         if(isset(self::$vars[$name])) {
-            $var = $tpl->parseVariable($tokens, self::$vars[$name]);
+            $var = $tpl->parseReadVariable($tokens, self::$vars[$name]);
             return "(($var) ?? null)";
         } else {
             throw new UnexpectedTokenException($tokens->back());

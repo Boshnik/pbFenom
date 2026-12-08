@@ -217,6 +217,10 @@ Fixed
   passes, one per specifier, so `%-%m` became `%-m` and then the month without a leading
   zero; it is the unknown `%-` and the month now (`%-07`). Every other format converts as
   before.
+- A chain after a call with `->` not followed by a name, `{mk()->5}` or
+  `{Foo::make()->$x}`, hung the compiler in an endless loop (at 100% CPU until
+  `max_execution_time`, under the `sandbox` preset too). It is a `CompileException`
+  ("Unexpected token") now.
 
 Changed
 
@@ -256,6 +260,23 @@ Added
   one gets an artifact of its own, apart from the same template without the options. The
   options are added to the instance's own, never kept on it — also when the compile
   throws — and the third argument is optional, so existing calls are unchanged.
+- The nullsafe operator `?->` of PHP 8: `{$user?->profile?->name}`, `{$obj?->getName()}`,
+  `{mk()?->name}`, `{$.probe?->prop}`, mixed with `->`, `.` and `[]` at any point of the
+  chain (it was "Unexpected token '?->'"). On `null` the rest of the chain is skipped and
+  the result is `null`; `??`, `?:`, `is set`, `isset()`/`empty()` and `{if}` check it as
+  quietly as `->`, `force_verify` included. A method call through `?->` answers to
+  `disable_methods` (and `sandbox`) wherever the chain starts — a variable, an accessor, a
+  function or modifier, a static method, after `[...]` or another call —
+  `SecurityException` "Forbidden to call methods"; reading a property stays allowed. A
+  nullsafe path is read-only, as in PHP, where a write through it is a fatal compile error:
+  `{set $a?->b = 1}`, `{$a?->b = 1}` (and `+=`, `??=`, `~=`, `[]=`), `{$a?->b++}`,
+  `{++$a?->b}`, `{unset $a?->b}`, `{foreach $l as $a?->b}`, `{for $a?->b = 1 …}` and
+  `index=`/`first=`/`last=$a?->b` are a `CompileException` ("Can't use the nullsafe
+  operator ?-> in write context"), and nothing is written to the compile directory. A `?->`
+  inside a key (`{set $m[$a?->b] = 1}`) is a read and works. `Template::parseVariable()`
+  still parses a variable that may be written to and refuses `?->`; the new
+  `Template::parseReadVariable()` accepts it, and `Template::parseTerm()` takes an optional
+  fourth argument that tells a plain nullsafe path.
 
 Performance
 

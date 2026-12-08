@@ -45,6 +45,20 @@ Methods of objects defined in PHP can be invoked by specifying the method name a
 <div class="user">Hello, <a href="/users/{$user->getId()}">{$user->getName()}</a>.</div>
 ```
 
+The nullsafe operator `?->` (PHP 8) reads a property or calls a method only when the value
+on its left is not `null`; otherwise the rest of the chain is skipped and the result is `null`:
+```smarty
+{$user?->profile?->name}             {* "" when $user or its profile is null *}
+{$user?->getName() ?? "guest"}
+{if $order?->customer?->email is set} … {/if}
+```
+It works after a variable, an accessor, a function or a method call (`{mk()?->name}`),
+and checks (`??`, `?:`, `is set`, `{if}`) read it as quietly as `->`. A nullsafe path is
+read-only, as in PHP: `{set $a?->b = 1}`, `{$a?->b = 1}`, `{$a?->b++}`,
+`{foreach $list as $a?->b}`, `index=$a?->b` and the like are a `CompileException`.
+A method call through `?->` is a method call: `disable_methods` (and `sandbox`) refuse
+`{$obj?->run()}` as they refuse `{$obj->run()}`, while `{$obj?->prop}` stays allowed.
+
 *Note*
 Be careful, pbFenom do not checks existence of the method before invoke.
 To avoid the problem class of the object have to define method `__call`, which throws an exception, etc.
@@ -72,6 +86,8 @@ Below is complex example:
 {$foo->bar.buz}
 {$foo->bar.buz[ $bar->getId("user") ]}
 {$foo->bar(5)->buz(5.5)}
+{$foo?->bar?->buz}
+{$foo?->bar(5)?->buz}
 ```
 
 ### System variable
