@@ -9,6 +9,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 use pbFenom\Error\CompileException;
+use pbFenom\Error\ProviderNotFoundException;
 use pbFenom\ProviderInterface;
 use pbFenom\Render;
 use pbFenom\Template;
@@ -1060,7 +1061,7 @@ class pbFenom
     /**
      * @param string|null $scm
      * @return ProviderInterface
-     * @throws InvalidArgumentException
+     * @throws ProviderNotFoundException (an \InvalidArgumentException)
      */
     public function getProvider(?string $scm = null): pbFenom\ProviderInterface
     {
@@ -1068,7 +1069,7 @@ class pbFenom
             if (isset($this->_providers[$scm])) {
                 return $this->_providers[$scm];
             } else {
-                throw new InvalidArgumentException("Provider for '$scm' not found");
+                throw new ProviderNotFoundException("Provider for '$scm' not found");
             }
         } else {
             return $this->_provider;

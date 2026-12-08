@@ -145,8 +145,10 @@ Fixed
   `Tag::end()` ("The block tag X no have tag Y", "Tag X already closed"), which now throw
   `CompileException` themselves instead of `LogicException`. `SecurityException` extends
   `CompileException`, so only code that caught `SecurityException` for these sees a
-  difference. A `\LogicException` thrown from a tag compiler is still reported as
-  `SecurityException`; an `\InvalidArgumentException` is now a `CompileException`.
+  difference. `pbFenom::getProvider()` now throws `pbFenom\Error\ProviderNotFoundException`,
+  a subclass of the `InvalidArgumentException` it threw before. Any other
+  `\LogicException` thrown from a tag compiler, `InvalidArgumentException` included, is
+  still reported as `SecurityException`.
 
 Changed
 

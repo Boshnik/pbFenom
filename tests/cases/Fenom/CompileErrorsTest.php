@@ -132,5 +132,10 @@ class CompileErrorsTest extends TestCase
             throw new \LogicException('Probe is forbidden');
         });
         $this->execError('{probe_policy}', SecurityException::class, 'Probe is forbidden');
+
+        $this->fenom->addCompiler('probe_argument', function () {
+            throw new \InvalidArgumentException('Probe argument is forbidden');
+        });
+        $this->execError('{probe_argument}', SecurityException::class, 'Probe argument is forbidden');
     }
 }
