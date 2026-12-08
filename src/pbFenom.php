@@ -1269,7 +1269,7 @@ class pbFenom
      * Execute template and write result into stdout
      *
      * @param string|array $template name of template.
-     * If it is array of names of templates they will be extended from left to right.
+     * An array of names is a chain: each template extends the next one, the last is the base.
      * @param array $vars array of data for template
      * @return array
      * @throws CompileException
@@ -1282,7 +1282,7 @@ class pbFenom
     /**
      *
      * @param array|string $template name of template.
-     * If it is array of names of templates they will be extended from left to right.
+     * An array of names is a chain: each template extends the next one, the last is the base.
      * @param array $vars array of data for template
      * @return mixed
      * @throws Exception
@@ -1295,7 +1295,7 @@ class pbFenom
     /**
      * Creates pipe-line of template's data to callback
      * @param array|string $template name of the template.
-     * If it is array of names of templates they will be extended from left to right.
+     * An array of names is a chain: each template extends the next one, the last is the base.
      * @param callable $callback template's data handler
      * @param array $vars
      * @param int $chunk amount of bytes of chunk

@@ -193,7 +193,7 @@ The checks are consistent: a call blocked as `{phpversion()}` is also blocked as
 
 For `{$.php}` / `{$.call}` every policy — `disable_php_calls`, the allowed-function list
 under `disable_native_funcs` and the call filters — is decided by the name before the
-callable is looked up, so a refused `{$.php.Some\Class::run()}` never wakes the autoloader
+callable is looked up, so a refused `{$.php.Some.Class::run()}` never wakes the autoloader
 and does not tell whether the class exists. Only a call every policy allows can be reported
 as missing ("PHP method … does not exists").
 
@@ -259,13 +259,22 @@ code does, and the other flags do not look inside it.
 * **Templates.** `{include}`, `{insert}`, `{extends}`, `{use}` and `{$.fetch}` reach every
   template the provider serves, by a name the template chooses. Point the provider only at
   templates the authors may read.
+* **`is const` and `is callable`.** These tests are PHP's `defined()` and `is_callable()`,
+  outside the allowed-function list and the accessor whitelist. `{if 'App\Secret::KEY' is const}`
+  tells whether a global or class constant exists (not its value), `{if $name is callable}`
+  whether a function or a `'Class::method'` exists, and both run the autoloader for a class
+  name the template chooses — under the sandbox too. Keep autoloaders free of side effects.
 * **Time and memory.** There is no protection against denial of service:
-  `{for $i = 1 to=1000000000}`, nested loops and huge strings run until
+  `{for $i = 1 to=1000000000}`, `{while true}`, nested loops and huge strings run until
   `max_execution_time` or `memory_limit` stops them. The [recursion limit](#recursion-limit)
   only stops infinite `{include}` / `{insert}` / `{import}` / `{macro}` recursion, and the
   compiled size limit there only stops a template that compiles to too much code (a
   "macro bomb"), not what it does at render time. Use PHP limits or a separate process.
-* **Output escaping.** The sandbox does not turn on `auto_escape`.
+* **Output escaping.** The sandbox does not turn on `auto_escape`, and a template can always
+  print raw output: `{raw …}`, the `:raw` tag option, `{autoescape false}` and
+  `{escape false}` are not restricted. Auto-escaping protects values passed to a template,
+  not against its author. Even with it on, a URL needs `|escape:'href'`, see
+  [escape](./mods/escape.md).
 
 ### About eval()
 

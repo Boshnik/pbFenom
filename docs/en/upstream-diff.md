@@ -2,13 +2,13 @@ Differences from upstream
 =========================
 
 pbFenom is a fork of [fenom/fenom](https://github.com/fenom-template/fenom) **3.1.0**.
-Template syntax is unchanged apart from the added `??`, `??=` and binary `|` operators; what differs is
-engine behaviour, robustness and speed.
+Template syntax is unchanged apart from the added `??`, `??=`, binary `|` and nullsafe `?->` operators;
+what differs is engine behaviour, robustness and speed.
 Every row below was verified by running code — each has a regression test.
 
 ## Security
 
-The first four rows matter when template authors are not fully trusted. In MODX that is
+The first seven rows matter when template authors are not fully trusted. In MODX that is
 the normal case: editing chunks is not an administrator-only right.
 
 | | upstream 3.1.0 | pbFenom |
@@ -16,6 +16,9 @@ the normal case: editing chunks is not an administrator-only right.
 | `{$.php.f()}` under `DENY_PHP_CALLS` | runs — the option is never checked | blocked |
 | `{$.php.f()}` under `DENY_NATIVE_FUNCS` | runs, although `{f()}` is blocked | obeys the same whitelist |
 | `disable_accessor` | declared, never checked anywhere | enforced |
+| `{$.tpl.storage}`, `{$.tpl.provider}` | hand out the engine and the provider: with methods allowed, `{$.tpl.storage->setOptions(0)}` switches every `disable_*` off | only `name`, `basename`, `scm`, `options`, `time`, `depends` compile |
+| `{constant("X")}` under `DENY_NATIVE_FUNCS` | on the default whitelist: reads any global or class constant, with `{$.const}` refused | off the list; `addAllowedFunctions(['constant'])` brings it back |
+| a refused `{$.php.Some.Class::run()}` | looked up first: runs the autoloader, the error tells whether the class exists | every policy decided by the name, before the lookup |
 | two call filters | combined with AND — nothing passes | any matching filter allows |
 | auto-escaping | `ENT_COMPAT` — `'` is left raw | `ENT_QUOTES\|ENT_SUBSTITUTE\|ENT_HTML5` |
 | malformed UTF-8 in a value | the value silently becomes empty | replacement character |
@@ -24,9 +27,12 @@ the normal case: editing chunks is not an administrator-only right.
 | `{strip}` | does not strip; flips escaping and never restores it | strips; leaves escaping alone |
 | template-root check | bare prefix — accepts `<root>_backup` | separator-aware; NUL rejected |
 | `Provider::clean()` | deletes through symlinks, outside the directory | removes the link only |
-| compile directory | defaults to `/tmp`; a planted file is executed | required; world-writable refused; files `0640` |
+| compile directory | defaults to `/tmp`; a planted file is executed | required (`LogicException` when not set); must be a directory; world-writable refused; files `0640` |
 | cache filename | `crc32` — collides after ~65k names | `sha256` prefix |
 | `{include}` / `{insert}` cycle | uncatchable fatal: stack or memory | exception naming the template, instantly |
+| `{import}` cycle | uncatchable fatal: memory | exception at `pbFenom::$max_template_depth` |
+| macros calling macros ("macro bomb") | the compiled code grows until PHP runs out of memory | `pbFenom::$max_compiled_size` (2 MB): `CompileException` in milliseconds |
+| `{mk()->5}` | the compiler loops forever | `CompileException` |
 | runaway `{macro}` | PHP's stack guard, naming no macro | `MAX_MACRO_RECURSIVE` |
 | `eval()` | used in three modes | none anywhere |
 | block name with `*/`, plus `{parent}` | the name closes a PHP comment in the artifact — runs code, every `disable_*` on | an MD5 of the name, never the name |
@@ -42,7 +48,8 @@ the normal case: editing chunks is not an administrator-only right.
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
 | `AUTO_RELOAD` after a template edit | throws until the cache is cleared by hand | recompiles |
-| two instances, one compile dir | serve each other's artifacts | key covers the registries, accessor code, function whitelist and call filters |
+| two instances, one compile dir | serve each other's artifacts | key covers the registries, accessor code, function whitelist, call filters and source filters |
+| `addModifier()` and other registry changes on a live instance | a template already loaded keeps the old one | the next `fetch()` recompiles |
 | `{for}` tag | fatal: methods deleted in 3.0.0, registration left behind | restored |
 | `{use}` + `{paste}` | writes invalid PHP to the cache | works |
 | `{foreach ... last=}` over a Generator | fatal on `count()` | works |
@@ -70,6 +77,25 @@ the normal case: editing chunks is not an administrator-only right.
 | `{if $a is set && $b}`, `{$a in $list ? 1 : 0}` | `Unexpected token` after `is` / `in` | works |
 | `{foreach 1..10\|range:3 as $i}` | TypeError: the step went to the end of the range | steps the range: 1, 4, 7, 10 ([operators](./operators.md#range-operator)) |
 | `{"` followed by 20 000 `}` | 0.55 s to fail, quadratic in the number of `}` | fails after 1000 tries, in milliseconds |
+| `{include "child.tpl"}` in `{foreach … index=$i}`, the child sets `$i` | overwrites the loop's `index=`, `first=`, `last=` | isolated, like the key and the value |
+| `{$a >= 5 ? "yes" : "no"}`, `{$a << 1 == 2}` | prints nothing: `$a >= (5 ? …)`; `Unexpected token '=='` | `yes`; works |
+| `{$a + 1 == 2 ? "y" : "n"}`, `{$a && $b == 1 ? "y" : "n"}` | TypeError; prints the value of `&&` | the ternary tests the whole condition, as in PHP ([operators](./operators.md#ternary-operators)) |
+| `{"a" ~= "b"}` | ParseError written to the compile directory | `CompileException` |
+| `{++$a}` under `FORCE_VERIFY` | `Unexpected token '++'` | works |
+| `{$a 1e5}` | "Undefined constant" at render time | `CompileException` |
+| `hello {` / `{*}hello` | ValueError / `{*}` silently swallowed | "Unclosed tag" / "Unclosed comment block" |
+| `{ignore}a {* b *} c{/ignore}` | `a  c` | `a {* b *} c`: the body is copied up to `{/ignore}` |
+| `{include "inc_" ~ $name}` | "Template inc_ not found" | the expression is evaluated |
+| `{macro m($x = -1)}` | "Macro parameters may have only scalar defaults" | works |
+| `addFunctionSmart()`, `fn(?string $a, string $b)` called as `{f b="ok"}` | ArgumentCountError | `$a` is `null` |
+| `addFunctionSmart()`, `fn($a, ...$rest)` called as `{v "x"}` / `{v "x" "y" "z"}` | "Failed to retrieve the default value" / `$rest = ["y"]` | `[]` / `["y", "z"]` |
+| `\DateTimeImmutable` in `date_format` | TypeError | any `\DateTimeInterface` |
+| `{$ts\|date_format:"%d%%"}` | `26%%` | `26%` |
+| `\ArrayObject` and `is iterable` | false | true |
+| `{1.5 in $list}` with `$list = ["x", "y"]` | true: `1.5` found as key 1 | false |
+| `{cycle}` over an associative array | "Undefined array key 0", empty | cycles through the values |
+| `{"abc" is odd}` | TypeError | cast to int first |
+| `{$s\|truncate:-2}`, a length over 65535 | the whole string; a PCRE warning | `...`; cut with `mb_*` |
 
 ## Added
 
@@ -80,6 +106,10 @@ the normal case: editing chunks is not an administrator-only right.
 | sandbox | combine four `disable_*` flags by hand | `'sandbox' => true` / `pbFenom::SANDBOX` ([configuration](./configuration.md#sandboxing-untrusted-templates)) |
 | accessors under `disable_accessor` | all refused | `allowAccessors(['block', 'tpl'])` keeps the named ones |
 | warming the compile cache | not available | `compileAll()` ([configuration](./configuration.md#warming-the-cache-on-deploy)) |
+| `{$user?->profile?->name}` | `Unexpected token '?->'` | PHP's nullsafe operator; a call through it obeys `disable_methods` ([operators](./operators.md#nullsafe-operator)) |
+| `<a href="{$url\|escape:'href'}">` | an unknown strategy: `javascript:alert(1)` is printed as is | only `http(s)://`, `mailto:`, `tel:` and links without a scheme pass ([escape](./mods/escape.md)) |
+| options for a template compiled from a string | not available | `compileCode($code, $name, pbFenom::SANDBOX)` ([start](./start.md)) |
+| the function whitelist | can only grow (`addAllowedFunctions()`) | also `setAllowedFunctions()`, `removeAllowedFunctions()`, `getAllowedFunctions()` |
 
 ## Performance
 
@@ -101,6 +131,11 @@ Compilation was quadratic in block-tag count: every `{/foreach}`, `{/block}` and
 `{/macro}` copied the whole accumulated template body. Hence 35 seconds on a megabyte —
 and linear time once fixed.
 
+1.3.0 compiles faster than 1.2.0 again (PHP 8.3, medians): a `{macro}` of 10 000 tags in
+19 ms instead of 39 (`Tag::cutContent()` takes the content with one `array_splice()`),
+820 varied tags in 6.6 ms instead of 7.6 (`Tokenizer` without `func_get_args()` and token
+caching), 10 000 `|date_format` calls in 6.2 ms instead of 16.5.
+
 The two `{foreach}` rows come from different sessions and templates (the second: three
 fields per row, pbFenom 1.2.0). In 1.2.0 an `{include}` inside `{foreach}` unbinds the
 loop references for the call, so a nested template cannot write into the parent's loop
@@ -111,13 +146,13 @@ costs 3–10% more than in 1.1.0 and stays faster than upstream.
 
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
-| tests | 934 | 1654 |
+| tests | 934 | 2944 |
 | `declare(strict_types=1)` | in no file | in all 19 |
-| static analysis | none | PHPStan level 3, clean |
+| static analysis | none | PHPStan level 5, clean, empty baseline |
 | CI | one job, no matrix, no coverage | PHP 8.2 / 8.3 / 8.4 + coverage |
 
 Test counts are from `vendor/bin/phpunit` runs: upstream at tag `v3.1.0` (its current
-`master` has 937), pbFenom 1.2.0.
+`master` has 937), pbFenom 1.3.0.
 
 ## Compatibility
 
@@ -131,6 +166,28 @@ accessors, the BSD-3-Clause license.
 * `ENT_QUOTES` changes output: `'` becomes `&apos;`;
 * `ext-mbstring` is required, and `upper` / `lower` now convert non-ASCII letters;
 * the cache format changed — clear the compile directory once.
+
+**Upgrading from pbFenom 1.2** (details in [CHANGELOG.md](../../CHANGELOG.md)):
+
+* `{$.tpl}` exposes `name`, `basename`, `scm`, `options`, `time` and `depends` only;
+  `{$.tpl.storage}`, `{$.tpl.provider}` and any other name no longer compile;
+* `constant()` is off the default allowed-function list (`disable_native_funcs`, the sandbox):
+  `addAllowedFunctions(['constant'])` brings it back;
+* a template that compiles to more than 2 MB needs a larger `pbFenom::$max_compiled_size`;
+* without `setCompileDir()` loading a template is a `LogicException`, and `setCompileId()`
+  refuses an ID over 197 bytes;
+* a `Tokenizer` subclass overriding `is()`, `get()` and the like needs their new variadic
+  signatures, a `Template` subclass overriding `parseTerm()` its fourth parameter, and a
+  custom tag that reads a variable through `?->` must use `parseReadVariable()`;
+* some templates print something else, because the old output was a bug: a ternary after
+  arithmetic, a comparison, `&&` or `||` tests the whole condition; `in` no longer finds a
+  float or a bool among the keys; `is odd`/`is even` cast to an integer; `is iterable` is
+  true for any `Traversable`; `|truncate` with a length of 0 or less gives `$etc`;
+  `|date_format` prints `%%` as `%`; comments inside `{ignore}` are printed; a nested
+  template no longer changes `{foreach}` `index=`/`first=`/`last=`; a smart function's
+  skipped nullable parameter gets `null`; text filters no longer receive empty strings;
+* the cache format is 4: everything is recompiled once, `clearAllCompiles()` removes the
+  old files.
 
 **Inherited from upstream 3.0.0**, not introduced here: `ProviderInterface` is typed (so
 custom providers need matching signatures), PHP 8.2+ is required, `registerAutoload()`

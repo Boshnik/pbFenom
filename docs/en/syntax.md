@@ -104,7 +104,12 @@ Unnamed system variable starts with `$.` and allows access to global system vari
 * `$.server` — array `$_SERVER`.
 * `$.env` is `$_ENV`.
 * `$.tpl.name` returns current template name.
-* `$.tpl.schema` returns current schema of the template.
+* `$.tpl.basename` returns current template name without the scheme.
+* `$.tpl.scm` returns the scheme (provider name) of the template.
+* `$.tpl.options` returns the options of the template as an integer.
+* `$.tpl.depends` returns the templates the compiled template depends on, itself included, as `[scheme => [name => time]]`.
+* `$.tpl.time` returns the timestamp of the last change of the template.
+  `$.tpl` exposes these six properties only; any other name is a compile error.
 * `$.version` returns version of the pbFenom.
 * `$.const` paste constant.
 
@@ -297,7 +302,7 @@ Set array
 {var $foo = [1, [9, 8], 3]} can be nested
 {var $foo = [1, $two, $three * 3 + 9]}
 {var $foo = [$a, $d.c, $a + $f]}
-{var $foo = ['y' => 'yellow', $color|upper => $colors[ $color ]}
+{var $foo = ['y' => 'yellow', $color|upper => $colors[ $color ]]}
 {var $foo = [1, [$parent, $a->method()], 3]}
 ```
 
@@ -421,8 +426,8 @@ This is done by assigning values to the array, specifying the key after dot or i
 The key can also be omitted, resulting in an empty pair of brackets (`[]`).
 
 ```smarty
-{set $arr.key = value}
-{set $arr[] = value} {* append value to end of array *}
+{set $arr.key = "value"}
+{set $arr[] = "value"} {* append value to end of array *}
 ```
 
 If `$arr` doesn't exist yet, it will be created, so this is also an alternative way to create an array. 
@@ -562,6 +567,6 @@ Tags to allow any number of spaces
 |  ignore |    i | block | ignore pbFenom syntax |
 
 ```smarty
-{script:ignore} ... {/script}
-{foreach:ignore:strip ...} ... {/foreach}
+{if:ignore $show} ... {/if}
+{foreach:ignore:strip $list as $item} ... {/foreach}
 ```

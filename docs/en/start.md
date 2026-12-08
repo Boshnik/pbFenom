@@ -58,6 +58,11 @@ Get the result of rendering the template
 $result = $fenom->fetch("template/name.tpl", $vars);
 ```
 
+An array of names renders a chain, as if each template had `{extends}` on the next one:
+the last name is the base layout, and the blocks of the earlier ones override its blocks.
+`$fenom->fetch(["page.tpl", "layout.tpl"], $vars)` renders `layout.tpl` with the blocks of
+`page.tpl`.
+
 Create the pipeline of rendering into callback
 ```php
 $fenom->pipe(

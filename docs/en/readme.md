@@ -67,8 +67,12 @@ Deprecated tags
 * [split](./mods/split.md) — split a string by string.
 * [esplit](./mods/esplit.md) — split string by a regular expression.
 * [join](./mods/join.md) — join array elements with a string.
-* allowed functions: `json_encode`, `json_decode`, `count`, `is_string`, `is_array`, `is_numeric`, `is_int`, `is_object`,
-`strtotime`, `gettype`, `is_double`, `ip2long`, `long2ip`, `strip_tags`, `nl2br`
+* any PHP function as a modifier or a function; under `disable_native_funcs` (and the
+  [sandbox](./configuration.md#sandboxing-untrusted-templates)) only the allowed ones:
+  `count`, `explode`, `gettype`, `implode`, `ip2long`, `is_array`, `is_double`, `is_int`,
+  `is_numeric`, `is_object`, `is_string`, `json_decode`, `json_encode`, `long2ip`, `nl2br`,
+  `strip_tags`, `strtotime` (`getAllowedFunctions()`; change the list with
+  `addAllowedFunctions()`, `removeAllowedFunctions()`, `setAllowedFunctions()`)
 * or [add](./ext/extend.md#add-modifiers) yours
 
 ***

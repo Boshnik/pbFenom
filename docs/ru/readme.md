@@ -71,8 +71,12 @@
 * [split](./mods/split.md) — разбивает строку по подстроке
 * [esplit](./mods/esplit.md) — разбивает строку по регулярному выражению
 * [join](./mods/join.md) — объединяет массив в строку
-* так же разрешены функции: `json_encode`, `json_decode`, `count`, `is_string`, `is_array`, `is_numeric`, `is_int`, `is_object`,
-`strtotime`, `gettype`, `is_double`, `ip2long`, `long2ip`, `strip_tags`, `nl2br`
+* любая функция PHP как модификатор или функция; при `disable_native_funcs` (и в
+  [песочнице](./configuration.md#песочница-для-недоверенных-шаблонов)) — только разрешённые:
+  `count`, `explode`, `gettype`, `implode`, `ip2long`, `is_array`, `is_double`, `is_int`,
+  `is_numeric`, `is_object`, `is_string`, `json_decode`, `json_encode`, `long2ip`, `nl2br`,
+  `strip_tags`, `strtotime` (`getAllowedFunctions()`; список меняют
+  `addAllowedFunctions()`, `removeAllowedFunctions()`, `setAllowedFunctions()`)
 * или [добавьте](./ext/extend.md#Добавление-модификаторов) свои
 
 ***

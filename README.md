@@ -4,7 +4,9 @@ pbFenom — hardened Fenom for PageBlocks
 A fork of [fenom/fenom](https://github.com/fenom-template/fenom) 3.1.0, isolated under
 its own namespace so it cannot be displaced by another component's copy.
 
-* **Template syntax:** Smarty-like, fully compatible with upstream Fenom; 1.2.0 adds `??`, `??=` and the binary `|`.
+* **Version:** 1.3.0 ([changelog](CHANGELOG.md)).
+* **Template syntax:** Smarty-like, compatible with upstream Fenom; 1.2.0 adds `??`, `??=` and the binary `|`,
+  1.3.0 the nullsafe `?->`.
 * **PHP:** 8.2+
 * **Differences from upstream:** [English](./docs/en/upstream-diff.md) · [Русский](./docs/ru/upstream-diff.md)
 
@@ -51,21 +53,27 @@ Templates need no changes at all.
 | `{$.php.f()}` under `DENY_PHP_CALLS` | runs | blocked |
 | `{$.php.f()}` under `DENY_NATIVE_FUNCS` | runs | follows the whitelist, like a plain call |
 | `disable_accessor` | no-op | enforced |
+| `{$.tpl.storage}`, `{$.tpl.provider}` | hand out the engine: `setOptions(0)` lifts every restriction | only `name`, `basename`, `scm`, `options`, `time`, `depends` |
+| `{constant("X")}` under `DENY_NATIVE_FUNCS` | allowed by default | off the default whitelist |
+| a refused `{$.php.Some.Class::run()}` | runs the autoloader, reveals whether the class exists | decided by name before the lookup |
 | two call filters registered | blocks everything (AND) | any match allows (OR) |
 | `{strip}` | doesn't strip; permanently flips escaping | strips; leaves escaping alone |
 | auto-escape flags | `ENT_COMPAT` — `'` stays raw | `ENT_QUOTES\|ENT_SUBSTITUTE\|ENT_HTML5` |
 | malformed UTF-8 in a value | becomes `""` | substituted |
 | `escape:'js'` | `</script>` passes through | hex-escaped |
 | `escape:'unknown'` | returns input unescaped | throws |
+| URL in `href` / `src` | no strategy: `javascript:` passes any escaping | `escape:'href'` lets through `http(s)://`, `mailto:`, `tel:` and links without a scheme |
 | template root check | bare prefix — accepts `<root>_backup` | separator-aware, rejects NUL |
 | `Provider::clean()` | deletes through symlinks | removes the link only |
-| compile dir default | `/tmp` | required; world-writable rejected; files `0640` |
-| cache filename | `crc32` — collides | `sha256` prefix |
+| compile dir default | `/tmp` | required, must be a directory; world-writable rejected; files `0640` |
+| cache filename | `crc32` — collides | `sha256` prefix; template chains keyed apart from names; fits `NAME_MAX` |
 | `{extends}` cycle | OOM, or an endless CPU spin | aborts at `pbFenom::$max_template_depth` |
-| `{include}` / `{insert}` cycle | uncatchable fatal (stack or memory) | catchable exception, named template |
+| `{include}` / `{insert}` / `{import}` cycle | uncatchable fatal (stack or memory) | catchable exception, named template |
+| macros calling macros ("macro bomb") | grows until out of memory | `pbFenom::$max_compiled_size` (2 MB), fails in ms |
+| `{mk()->5}` | the compiler loops forever | `CompileException` |
 | runaway `{macro}` | PHP's bare "max call stack" | enforces `MAX_MACRO_RECURSIVE` |
 | `AUTO_RELOAD` after a template edit | throws until the cache is cleared by hand | recompiles |
-| two instances, one compile dir | serve each other's artifacts | keyed by `getSignature()`, which covers accessor code, the function whitelist and call filters |
+| two instances, one compile dir | serve each other's artifacts | keyed by `getSignature()`, which covers accessor code, the function whitelist, call filters and source filters; a change also resets the in-memory cache |
 | `eval()` | used for `force_compile`, `disable_cache`, `compileCode()` | **none anywhere** |
 | block name with `*/`, plus `{parent}` | closes a PHP comment — runs code | name hashed, never in the code |
 | template name with `*/` or `'` | runs code from the artifact header / a dynamic `{extends}` | written with `var_export()` |
@@ -98,6 +106,19 @@ the end · `range(1..1, 0)` no longer loops forever · `{extends}` with an unkno
 or a missing parent is a `CompileException` naming the template and line, and so are the
 messages for unclosed tags · `compileAll()` drops the instance's stale in-memory templates.
 
+1.3.0: a nested template no longer writes into `{foreach}` `index=`/`first=`/`last=` · a
+ternary tests its whole condition, as in PHP (`{$a >= 5 ? …}`, `{$a + 1 == 2 ? …}`,
+`{$a && $b ? …}`) · `{"a" ~= "b"}`, `{for … first=1}`, `{$a 1e5}`, a trailing `{` and `{*}`
+are compile errors instead of broken PHP, uncaught errors or silently dropped text · `{ignore}` copies its body verbatim ·
+`{include "a_" ~ $x}` evaluates the name · `{++$a}` works under `force_verify` · signed
+`{macro}` defaults · `{import}` of recursive and namespaced macros · nullable and variadic
+parameters of `addFunctionSmart()` · `{for … step=$s last=}` · `date_format` and `date`
+take `DateTimeImmutable` · `is iterable` covers `Traversable` · `in` no longer takes a
+float or bool for a key · `{cycle}` over associative arrays · `truncate` uses `mb_*` ·
+`is odd`/`even`/`third` cast to int · `%%` in `date_format` · render and macro depth
+counters survive a caught limit. Some of these change what a template prints — see
+[upgrading from 1.2](./docs/en/upstream-diff.md#compatibility).
+
 ### Added in 1.2.0
 
 * `??` and `??=` with PHP's semantics: `{$user.name ?? "guest"}`, `{set $limit ??= 10}`
@@ -109,6 +130,17 @@ messages for unclosed tags · `compileAll()` drops the instance's stale in-memor
   accessors kept under `disable_accessor`.
 * `compileAll()` warms the compile cache on deploy, so production can run without
   `auto_reload` ([configuration](./docs/en/configuration.md)).
+
+### Added in 1.3.0
+
+* The nullsafe operator `{$user?->profile?->name}`; a call through it obeys
+  `disable_methods` ([operators](./docs/en/operators.md#nullsafe-operator)).
+* `|escape:'href'` for URLs in `href` / `src` ([escape](./docs/en/mods/escape.md)).
+* `compileCode($code, $name, $options)`: the sandbox or escaping for one template kept in
+  the database, inherited by everything it includes ([start](./docs/en/start.md)).
+* `setAllowedFunctions()`, `removeAllowedFunctions()`, `getAllowedFunctions()`,
+  `isAllowedAccessor()` and `pbFenom::$max_compiled_size`
+  ([configuration](./docs/en/configuration.md)).
 
 ### Performance
 
@@ -134,13 +166,22 @@ without `{include}` costs the same as in 1.1.0; one `{include}` per row costs 3�
 than in 1.1.0 (3–6% and 7–10% in two sessions of measurements) and is still faster than
 upstream (by 16–24% in two measurements on different templates).
 
+1.3.0 compiles faster than 1.2.0 (medians, PHP 8.3): a `{macro}` of 10 000 tags 39 -> 19 ms
+(`array_splice()` in `Tag::cutContent()`), 820 varied tags 7.6 -> 6.6 ms (`Tokenizer`
+without `func_get_args()` and token caching), 10 000 `|date_format` calls 16.5 -> 6.2 ms.
+
 ## Tests
 
 ```
 composer install && vendor/bin/phpunit
 ```
 
-1654 tests, 3456 assertions in the last full run.
+2944 tests, 7990 assertions in the last full run (pbFenom 1.3.0, also under
+`umask 0000`); PHPStan level 5 with an empty baseline:
+
+```
+vendor/bin/phpstan analyse --no-progress
+```
 
 ## License
 

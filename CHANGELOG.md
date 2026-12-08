@@ -2,6 +2,10 @@ Changelog
 =========
 ## pbFenom 1.3.0 (unreleased)
 
+Items marked **Breaking** need a change in templates or host code; items marked **Output
+change** make a template that rendered before print something else (the old output was a
+bug). "Upgrading from pbFenom 1.2" in `docs/*/upstream-diff.md` sums both up.
+
 Security
 
 - `{$.tpl}` exposes template metadata only: `name`, `basename`, `scm`, `options`, `time`
@@ -34,8 +38,9 @@ Security
   an `{include}` under `force_include` paste in. Over it the template is a
   `CompileException` ("Compiled template exceeds maximum size", with the template and line),
   raised before the code is built and before anything is written to disk; the 8 × 10 case
-  now fails in about 15 ms. **Breaking** for templates that really compile to more than
-  2 MB: raise the property.
+  now fails in about 15 ms. A macro definition counts once, and again at every call.
+  **Breaking** for templates that really compile to more than 2 MB (or call a macro of more
+  than about 1 MB): raise the property.
 - `{import}` loaded its donor around `pbFenom::compile()` and its nesting counter, so a
   cyclic (`a.tpl` → `b.tpl` → `a.tpl`) or self `{import}` ended in "Maximum call stack size
   reached", a fatal error nothing can catch. It now aborts at `pbFenom::$max_template_depth`
@@ -57,7 +62,7 @@ Security
   name from a chain and serialize the chain whole. Every compiled filename changes digest
   once; the readable part and the `.<32 hex>.php` tail `clearAllCompiles()` looks for stay.
 - `{$.php.X()}` / `{$.call.X()}` looked the callable up with `is_callable()` before any
-  policy, so with `disable_php_calls` on `{$.php.Some\Class::run()}` still ran the
+  policy, so with `disable_php_calls` on `{$.php.Some.Class::run()}` still ran the
   autoloader and told from the error ("does not exists" or "is disabled") whether the class
   exists; a call filter or the allowed-function list did the same. `disable_php_calls`, the
   allowed-function list and the call filters are now checked first, by name. Under
@@ -103,19 +108,24 @@ Fixed
   as `index=$meta.idx` is released after the loop. An inner loop that binds a name an
   enclosing loop already uses (`index=$i` in both) hands it back when it ends, so the outer
   loop sees its own `$i` again instead of the inner loop's last value. What the parent
-  writes to the variable still moves the counter, as upstream.
+  writes to the variable still moves the counter, as upstream. **Output change** for
+  templates whose nested templates set these variables, for nested loops that share a name,
+  and when `index=` names the loop's own value or key (`as $row index=$row`): the later
+  binding wins, so the variable holds the index (the loop used to write its values into
+  the counter).
 - `>=` was not a comparison operator for the ternary, so `{$a >= 5 ? "yes" : "no"}` compiled
   to `$a >= (5 ? "yes" : "no")` and printed nothing; `<<` and `>>` were taken for one, so
   `{$a << 1 == 2}` was refused. `{$a >= 5 <= 10}` is now a `CompileException` instead of a
   `ParseError` in the compiled template, and the shifts combine with comparisons.
+  **Output change:** a ternary after `>=` prints its branch.
 - A ternary took only the operand right before it: `{$a + 1 == 2 ? "yes" : "no"}` compiled to
   `$a + (1 == 2 ? "yes" : "no")` and failed with "Unsupported operand types: int + string".
   Arithmetic, comparison, bitwise operators, `&&` and `||` now rank above a ternary, as in
   PHP: it tests everything back to the last `and`, `or`, `xor` or assignment. A check
   operator without branches (`$b?`, `$b!`) still tests its own operand, so `{if $a && $b!}`
-  stays `$a && isset($b)`. Expressions that used to render without an error can print
-  something else: `{$a - 1 ?: "none"}` with `$a = 1` printed `0` and now prints `none`;
-  `{$a && $b == 1 ? "y" : "n"}` meant `$a && ($b == 1 ? "y" : "n")` and printed the value of
+  stays `$a && isset($b)`. **Output change:** expressions that used to render without an
+  error can print something else: `{$a - 1 ?: "none"}` with `$a = 1` printed `0` and now
+  prints `none`; `{$a && $b == 1 ? "y" : "n"}` meant `$a && ($b == 1 ? "y" : "n")` and printed the value of
   `&&` (`1` or nothing), it now prints `y` or `n`.
 - `{"a" ~= "b"}` compiled to `"a" .= "b"`, a PHP `ParseError` that was written to the
   compile directory; `~=` now needs a variable on the left, like `=`, and anything else is
@@ -132,8 +142,9 @@ Fixed
   the first closing tag. Comments were still cut out of it (`{ignore}a {* b *} c{/ignore}`
   printed `a  c`), an unclosed `{*` inside it was "Unclosed comment block", and a lone `{`
   swallowed the closing tag. Line numbers after the block, `auto_strip` and text filters
-  are as before; tag filters, as before, do not see the ignored tags. `{ignore}` does not
-  nest: the first `{/ignore}` ends it.
+  are as before; tag filters, as before, do not see the ignored tags, and no longer see the
+  closing `/ignore` either. `{ignore}` does not nest: the first `{/ignore}` ends it.
+  **Output change:** comments inside `{ignore}` are printed.
 - A tag filter that returned an empty string (or a blank tag) raised "Undefined array key
   -1" warnings in the tokenizer; the tag is now reported as an incomplete expression.
 - `{include "inc_" ~ $name}`, `{extends "base_" ~ $name}` and `{$.fetch("a_" ~ $b)}` took the
@@ -150,6 +161,7 @@ Fixed
 - `{for $i=1 to=3 step=$s last=$l}`: with a step that is only known at run time the
   `last=` test was inverted, so `$l` was true on every iteration but the last (`1:L 2:L 3:L`
   instead of `1:- 2:- 3:L`, and false for a loop of one pass). Numeric steps were right.
+  **Output change.**
 - `{for}` `first=`, `last=` and `index=` must be variables (`$f`, `$a.b`, `$a[$k]`, a
   `{foreach}` value). `{for $i=1 to=2 first=1}` compiled to `1 = true;`, a PHP `ParseError`
   that was written to the compile directory; a number, a string or an expression there is
@@ -172,11 +184,15 @@ Fixed
 - `addFunctionSmart()`: a parameter that accepts `null` and has no default was skipped
   when the tag left it out, so the next argument took its place: `fn(?string $a, string $b)`
   with `{f b="ok"}` called `f("ok")` (`ArgumentCountError`). It now gets `null`, and a
-  default after it is no longer passed in its place.
+  default after it is no longer passed in its place. An untyped required parameter accepts
+  `null` too, so leaving it out passes `null` instead of failing at render time.
+  **Output change:** with `fn(?string $a, string $b = 'd')`, `{g}` passed `'d'` as `$a`
+  and now passes `null`.
 - `addFunctionSmart()` with a variadic parameter (`fn(string $a, string ...$rest)`,
   `sprintf`): a call without extra arguments failed to compile with "Failed to retrieve the
   default value", and of several extra arguments only the first was passed. The variadic
-  parameter now takes every remaining positional argument, or none.
+  parameter now takes every remaining positional argument, or none. **Output change** for
+  calls with more than one extra argument.
 - The render and macro depth counters were set to 0 when the limit
   (`pbFenom::$max_template_depth`, `pbFenom::MAX_MACRO_RECURSIVE`) was hit, although the
   levels still open count themselves down on the way out. Code that caught the
@@ -190,12 +206,13 @@ Fixed
   `Stringable` with a `TypeError`.
 - `is iterable` and `|iterable` were true only for an array or an `\Iterator`: an
   `\ArrayObject` or any `\IteratorAggregate`, which `{foreach}` walks, was not iterable.
-  They are `is_iterable()` now.
+  They are `is_iterable()` now. **Output change** for such values.
 - `in` and `|in` with an array on the right looked the value up as a key whatever its type,
   and PHP casts a float or a bool key to an int: `1.5 in $list` (with a deprecation notice)
   and `true in $list` found key 1 in any list of two values. Only an int or a string is
   looked up as a key now; values are compared as before (`1 in ['a', 'b']` and
-  `'x' in ['x' => 1]` stay true).
+  `'x' in ['x' => 1]` stay true). **Output change:** `1.5 in ['x', 'y']`,
+  `true in [false, 0]` are false now.
 - `{cycle}` over an associative array (`['x' => 'foo', 'y' => 'bar']`) read keys 0, 1…:
   "Undefined array key 0" and empty output. It cycles through the values now. A value that
   is not an array (`null`, a string) prints nothing instead of a `TypeError`.
@@ -206,7 +223,8 @@ Fixed
   of 0 or less keeps nothing of the string: the result is `$etc`, as 0 always gave. Ordinary
   lengths, `$by_words` and `$middle` give what they gave, except that with `$middle` a final
   newline is now part of the tail (`"abcd\n"` with 2 gave `ab...cd`, now `ab...d\n`); a string
-  that is not valid in the charset is returned whole, as before.
+  that is not valid in the charset is returned whole, as before. **Output change** for a
+  negative length (the whole string before, `$etc` now) and for the `$middle` case above.
 - `|strip` returned `preg_replace()`'s `null` on a PCRE error (a backtrack or JIT limit), a
   `TypeError` from a `string` method; the trimmed string is returned instead.
 - `is odd`, `is even` and `is third` applied `&` / `%` to the value as is: `{"abc" is odd}`
@@ -216,7 +234,7 @@ Fixed
   literal `%` now (`{$ts|date_format:"%d%%"}` gives `26%`). The format was converted in 25
   passes, one per specifier, so `%-%m` became `%-m` and then the month without a leading
   zero; it is the unknown `%-` and the month now (`%-07`). Every other format converts as
-  before.
+  before. **Output change** for formats with `%%`.
 - A chain after a call with `->` not followed by a name, `{mk()->5}` or
   `{Foo::make()->$x}`, hung the compiler in an endless loop (at 100% CPU until
   `max_execution_time`, under the `sandbox` preset too). It is a `CompileException`
@@ -229,26 +247,34 @@ Fixed
 
 Changed
 
+- `pbFenom::CACHE_FORMAT` is 4: templates compiled by an earlier version are recompiled,
+  so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
+  `clearAllCompiles()` removes the old files.
+- `setCompileId()` refuses an ID longer than 197 bytes (`InvalidArgumentException`): longer
+  ones leave no room for the rest of a compiled filename within 255 bytes.
+- `Tokenizer`: `is()`, `isNext()`, `isPrev()`, `get()`, `skipIf()`, `need()` and
+  `hasBackList()` take their extra tokens as a variadic (`$token1, mixed ...$tokens`), and
+  `getNext()`, `skip()`, `getAndNext()` as `mixed ...$tokens`, instead of reading
+  `func_get_args()`. Calls are unchanged (the first token is still required where it was).
+  **Breaking** for a subclass that overrides one of them: it must add the variadic to its
+  signature. `currToken()`, `prevToken()` and `nextToken()` no longer cache the tokens until
+  `next()`/`back()`/`seek()`/`end()`: they read `$tokens` at the cursor, so moving the public
+  `$p` directly is seen at once, and a cursor before the first token (`seek(-1)`, `end()` of an
+  empty tag) reads `null` without an "Undefined array key" warning. `cleanTokenCache()` is kept
+  as a deprecated no-op.
+- `Template::parseVariable()` still parses a variable that may be written to and refuses
+  `?->` ("Can't use the nullsafe operator ?-> in write context"); the new
+  `Template::parseReadVariable()` accepts it, and `Template::parseTerm()` takes an optional
+  fourth by-reference argument that tells a plain nullsafe path. **Breaking** for a
+  `Template` subclass that overrides `parseTerm()` (it must declare the fourth parameter);
+  a custom tag that reads a variable with `parseVariable()` gets the error above on `?->`
+  and should switch to `parseReadVariable()`.
 - `pbFenom::VERSION`, and with it `{$.version}`, is `1.3.0`.
 - PHPStan runs at level 5 (was 3), still with an empty baseline. The `Tokenizer` methods that
   read or move the cursor are marked `@phpstan-impure`, so the analyser no longer takes what
   `is()` or `current()` returned before the cursor moved for what they return after it. The
   test suite passes under `umask 0000` too: the tests create their directories `0700`, not
   `0777`, which the world-writable compile-directory check refused.
-- `pbFenom::CACHE_FORMAT` is 4: templates compiled by an earlier version are recompiled,
-  so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
-- `setCompileId()` refuses an ID longer than 197 bytes (`InvalidArgumentException`): longer
-  ones leave no room for the rest of a compiled filename within 255 bytes.
-- `Tokenizer`: `is()`, `isNext()`, `isPrev()`, `get()`, `skipIf()`, `need()` and
-  `hasBackList()` take their extra tokens as a variadic (`$token1, mixed ...$tokens`), and
-  `getNext()`, `skip()`, `getAndNext()` as `mixed ...$tokens`, instead of reading
-  `func_get_args()`. Calls are unchanged (the first token is still required where it was); a
-  subclass that overrides one of them must add the variadic to its signature.
-  `currToken()`, `prevToken()` and `nextToken()` no longer cache the tokens until
-  `next()`/`back()`/`seek()`/`end()`: they read `$tokens` at the cursor, so moving the public
-  `$p` directly is seen at once, and a cursor before the first token (`seek(-1)`, `end()` of an
-  empty tag) reads `null` without an "Undefined array key" warning. `cleanTokenCache()` is kept
-  as a deprecated no-op.
 
 Added
 
@@ -257,9 +283,9 @@ Added
   through `addAllowedFunctions()`), and `getAllowedFunctions()` returns it sorted. A name that is
   not a string is an `\InvalidArgumentException`. Every change is part of the cache signature,
   so instances with different lists do not share compiled templates.
-- `pbFenom::$max_compiled_size`, see Security above.
-- The `href` strategy of `|escape`, see Security above. An unknown strategy still throws
-  `\InvalidArgumentException`; its message now lists `href`.
+- From the Security entries above: `pbFenom::$max_compiled_size`, and the `href` strategy of
+  `|escape` (an unknown strategy still throws `\InvalidArgumentException`; its message now
+  lists `href`).
 - `isAllowedAccessor(string $name)`: whether `allowAccessors()` whitelisted the accessor. The
   compiler asks it for every `{$.name}` under `disable_accessor`.
 - `compileCode(string $code, string $name = 'Runtime compile', int $options = 0)`: per-call
@@ -284,10 +310,8 @@ Added
   `{++$a?->b}`, `{unset $a?->b}`, `{foreach $l as $a?->b}`, `{for $a?->b = 1 …}` and
   `index=`/`first=`/`last=$a?->b` are a `CompileException` ("Can't use the nullsafe
   operator ?-> in write context"), and nothing is written to the compile directory. A `?->`
-  inside a key (`{set $m[$a?->b] = 1}`) is a read and works. `Template::parseVariable()`
-  still parses a variable that may be written to and refuses `?->`; the new
-  `Template::parseReadVariable()` accepts it, and `Template::parseTerm()` takes an optional
-  fourth argument that tells a plain nullsafe path.
+  inside a key (`{set $m[$a?->b] = 1}`) is a read and works. For tag compilers see
+  `Template::parseReadVariable()` under Changed.
 
 Performance
 
@@ -301,7 +325,8 @@ Medians on PHP 8.3.6, before -> after:
   collects cycles on its own); 200 compiles of a small template: 3.07 -> 2.59 ms.
 - The empty text between adjacent tags (and after a final tag) is no longer appended to the
   compiled body, stripped or handed to the `addFilter()` text filters: 500 adjacent `{$a}`
-  with `strip`: 1.09 -> 0.95 ms.
+  with `strip`: 1.09 -> 0.95 ms. A text filter is no longer called with `''`, so one that
+  produced text from an empty string does not run there.
 - Under `disable_accessor` the whitelist is checked with `isset()` instead of being copied
   and sorted for every `{$.name}`: 500 `{$.tpl.name}`: 1.92 -> 1.65 ms.
 - `|date_format` converts the format in one `preg_replace_callback()` over a constant table
@@ -318,6 +343,35 @@ Removed
   `getTag('switch')`). `{switch}` has no `{break}` tag, so the entry never took effect:
   `{break}` and `{continue}` inside a `{switch}` act on the enclosing loop, as before and as
   now documented in `docs/*/tags/switch.md`.
+
+Documentation
+
+- `README.md`, `SECURITY.md` and `docs/*/upstream-diff.md` list the 1.3.0 changes; the
+  upstream diff gained "Upgrading from pbFenom 1.2". `SECURITY.md` names the sandbox's
+  limits: loops, regular expressions, raw output (`{raw}`, `{autoescape false}`,
+  `{escape false}`) and `is const` / `is callable`.
+- `configuration.md`: the sandbox section covers the function-whitelist methods,
+  `isAllowedAccessor()`, `compileCode()` options, the order of the `{$.php}` checks and the
+  compiled size limit; "What the sandbox does not restrict" adds `is const` / `is callable`
+  (PHP's `defined()` / `is_callable()`, which run the autoloader for a class name the
+  template chooses) and the ways a template prints raw output. The cache sections describe
+  the compile-directory rules, the compiled filename length and source filters in the
+  signature.
+- `syntax.md`: the nullsafe operator; the English page listed a `$.tpl.schema` that never
+  existed and only one other `$.tpl` property, it now lists the six. `operators.md`: the
+  ternary condition, the nullsafe operator, `is iterable`, `odd`/`even` and `in` with keys;
+  the example `{'df' in 'abcdefg'}` (false) is `{'cd' in 'abcdefg'}`.
+- `readme.md`: the allowed-function list lacked `explode` and `implode`, which are allowed by
+  default; it is the current default list now and says it applies under
+  `disable_native_funcs`.
+- `mods/truncate.md`: `{$str|truncate:5:" ... ":true:true}` prints `very ... tring`, not
+  `very ... string`; the examples are replaced with checked ones, and the Russian page no
+  longer says it cuts at word boundaries by default. `mods/date_format.md`: a table of the
+  specifiers that are converted; the Russian page listed fifteen that never were, and the
+  examples passed `"-1 day"` as the format. `mods/date.md`, `mods/escape.md`, `start.md`
+  (`compileCode()` options, template chains), `tags/ignore.md`, `tags/switch.md`,
+  `tags/for.md`, `tags/macro.md`, `tags/cycle.md` and `ext/extend.md` describe the changes
+  above.
 
 ## pbFenom 1.2.0 (2026-12-08)
 

@@ -160,8 +160,8 @@ its own operand: `{if $a && $b!}` means `$a && isset($b)`.
 * `$a!` - returns `TRUE` if `$a` is set
 
 ```smarty
-{if $a?} {* instead of {if !empty($a)} *}
-{if $a!} {* instead of {if isset($a)} *}
+{if $a?}...{/if} {* instead of {if !empty($a)}...{/if} *}
+{if $a!}...{/if} {* instead of {if isset($a)}...{/if} *}
 {$a?:"some text"} {* instead of {if empty($a) ? "some text" : $a} *}
 {$a!:"some text"} {* instead of {if isset($a) ? $a : "some text"} *}
 ```
@@ -248,7 +248,7 @@ Tests can be negated by using the `not in` operator.
 * `$a in string $b` - variable `$a` contains in string `$b` as substring
 
 ```smarty
-{'df' in 'abcdefg'}
+{'cd' in 'abcdefg'}
 {5 in [1, 5, 25, 125]}
 {99 in keys [1, 5, 25, 99 => 125]}
 ```
