@@ -90,6 +90,20 @@ Fixed
   (198 bytes URL-encoded) were enough. The readable part is now cut to what fits next to
   the compile ID (a longer one becomes its sha1), so the temporary name never exceeds 255
   bytes. Names that fitted before keep their filename.
+- A nested template no longer writes into the parent's `{foreach}` `index=`, `first=` and
+  `last=` variables. 1.2.0 isolated the loop key and value, but these three stayed bound
+  to the loop's counters by reference, so with `child.tpl` doing
+  `{set $idx = 99}{set $f = true}{set $l = true}`,
+  `{foreach $list as $row index=$idx first=$f last=$l}{include "child.tpl"}[{$idx},{$f ? 1 : 0},{$l ? 1 : 0}]{/foreach}`
+  printed `[99,1,1][99,1,1][99,1,1]` instead of `[0,1,0][1,0,0][2,0,1]`, and the leak
+  outlived the loop. The same went for `force_include`, `{$.fetch()}`, accessor callbacks
+  and functions registered by name. They are now handled like the key and the value:
+  aliased to the counter in the loop body, unbound around `{include}`, passed by value to
+  the rest, and released after the loop (also in `{foreachelse}`); an array element such
+  as `index=$meta.idx` is released after the loop. An inner loop that binds a name an
+  enclosing loop already uses (`index=$i` in both) hands it back when it ends, so the outer
+  loop sees its own `$i` again instead of the inner loop's last value. What the parent
+  writes to the variable still moves the counter, as upstream.
 
 Changed
 

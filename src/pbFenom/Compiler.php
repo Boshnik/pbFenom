@@ -247,12 +247,35 @@ class Compiler
                 $scope->tpl->pushVarAlias($m[1], $local);
             }
         }
+        // index=, first= and last= bind the template variable to the loop's counter by
+        // reference, $var["i"] = &$counter, so the same rules apply: a plain variable
+        // becomes an alias and a local, isolated from {include} & co. and unset after
+        // the loop. The binding replaces the $var slot, so when an enclosing scope
+        // aliases the same name the slot is handed back to it after the loop
+        // (foreachUnset()). The target is parsed with the aliases suspended: an
+        // aliased name would otherwise come back as the enclosing loop's local and
+        // the binding would rebind that local to this loop's counter.
+        $scope["rebound"] = array();
+        $scope["unbind"]  = array();
         while ($token = $tokens->key()) {
             $param = $tokens->get(T_STRING);
             $var_name = self::foreachProp($scope, $param);
             $tokens->getNext("=");
             $tokens->next();
-            $scope['before'][] = $scope->tpl->parseVariable($tokens)." = &". $var_name;
+            $aliases = $scope->tpl->suspendVarAliases();
+            $target  = $scope->tpl->parseVariable($tokens);
+            $scope->tpl->restoreVarAliases($aliases);
+            $scope['before'][] = $target . " = &" . $var_name;
+            if (preg_match('/^\$var\["(\w+)"\]$/', (string)$target, $m)) {
+                $scope["aliases"][]       = $m[1];
+                $scope["locals"][]        = $var_name;
+                $scope["rebound"][$m[1]]  = true;
+                $scope->tpl->pushVarAlias($m[1], $var_name);
+            } else {
+                // An array element ($meta.idx) cannot be aliased; only drop the
+                // counter's reference once the loop is over.
+                $scope["unbind"][] = $var_name;
+            }
         }
 
         return '';
@@ -460,10 +483,22 @@ class Compiler
     /**
      * Drop the loop's local references once the loop is over. $var keeps the last
      * value, and an element referenced from nowhere else is copied as a plain value.
+     * Called after the loop's aliases are popped: a $var slot that index=/first=/last=
+     * took over from an enclosing scope's alias is bound back to that alias's local.
      */
     private static function foreachUnset(Tag $scope): string
     {
-        return $scope["locals"] ? 'unset(' . implode(', ', $scope["locals"]) . '); ' : '';
+        $locals = array_merge((array)$scope["locals"], (array)$scope["unbind"]);
+        $code   = $locals ? 'unset(' . implode(', ', $locals) . '); ' : '';
+        if ($scope["rebound"]) {
+            $outer = $scope->tpl->getVarLocals();
+            foreach (array_keys((array)$scope["rebound"]) as $name) {
+                if (isset($outer[$name])) {
+                    $code .= '$var[' . var_export((string)$name, true) . '] = &' . $outer[$name] . '; ';
+                }
+            }
+        }
+        return $code;
     }
 
     /**
