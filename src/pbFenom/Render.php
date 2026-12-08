@@ -224,7 +224,7 @@ class Render extends \ArrayObject
     public function callMacro(string $name, array $vars): void
     {
         if ($this->_macro_depth >= pbFenom::MAX_MACRO_RECURSIVE) {
-            $this->_macro_depth = 0;
+            // not counted yet; the calls still open decrement in their `finally`
             throw new TemplateException(
                 "Macro '$name' recursed deeper than " . pbFenom::MAX_MACRO_RECURSIVE
                 . " levels in the template `{$this->getName()}`"

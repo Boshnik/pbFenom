@@ -40,8 +40,10 @@ class Accessor {
      */
     public static function parserVar(string $var, Tokenizer $tokens, Template $tpl, bool &$is_var): string
     {
-        $is_var = true;
-        return $tpl->parseVariable($tokens, $var);
+        // a path through ?-> ({$.user?->name}) is read-only, so it is not a variable
+        $var    = $tpl->parseReadVariable($tokens, $var, $nullsafe);
+        $is_var = !$nullsafe;
+        return $var;
     }
 
     /**
@@ -91,12 +93,27 @@ class Accessor {
     {
         $name = $tokens->prevToken()[Tokenizer::TEXT];
         if(isset(self::$vars[$name])) {
-            $var = $tpl->parseVariable($tokens, self::$vars[$name]);
+            $var = $tpl->parseReadVariable($tokens, self::$vars[$name]);
             return "(($var) ?? null)";
         } else {
             throw new UnexpectedTokenException($tokens->back());
         }
     }
+
+    /**
+     * Properties of {$.tpl}: lower-cased name => Render getter. Metadata only.
+     * Any Render::get*() used to be reachable, so {$.tpl.storage} handed out the engine
+     * (`{do $.tpl.storage->setOptions(0)}` switched every restriction off) and
+     * {$.tpl.provider} the template provider.
+     */
+    const TPL_PROPERTIES = array(
+        'name'     => 'getName',
+        'basename' => 'getBaseName',
+        'scm'      => 'getScm',
+        'options'  => 'getOptions',
+        'time'     => 'getTime',
+        'depends'  => 'getDepends',
+    );
 
     /**
      * Accessor for template information
@@ -105,9 +122,9 @@ class Accessor {
      */
     public static function tpl(Tokenizer $tokens): string
     {
-        $method = $tokens->skip('.')->need(T_STRING)->getAndNext();
-        if(method_exists('pbFenom\Render', 'get'.$method)) {
-            return '$tpl->get'.ucfirst($method).'()';
+        $property = strtolower($tokens->skip('.')->need(T_STRING)->getAndNext());
+        if (isset(self::TPL_PROPERTIES[$property])) {
+            return '$tpl->' . self::TPL_PROPERTIES[$property] . '()';
         } else {
             throw new UnexpectedTokenException($tokens->back());
         }
@@ -144,11 +161,7 @@ class Accessor {
 
         $fullConstName = implode('\\', $parts);
         if (defined($fullConstName)) {
-            $result = '(defined(' . var_export($fullConstName, true) . ') ? constant(' . var_export($fullConstName, true) . ') : "")';
-            if ($tokens->is('.')) {
-                return $tpl->parseChain($tokens, $result);
-            }
-            return $result;
+            return '(defined(' . var_export($fullConstName, true) . ') ? constant(' . var_export($fullConstName, true) . ') : "")';
         }
 
         $baseName = array_shift($parts);
@@ -181,11 +194,9 @@ class Accessor {
         }
         $dotted = str_replace('\\', '.', $callable);
 
-        // a callable that simply does not exist is a typo, not a policy violation —
-        // report it as such before any of the security checks below
-        if(!is_callable($callable)) {
-            throw new \RuntimeException("PHP method $dotted does not exists.");
-        }
+        // Every policy is decided by the name alone and comes before is_callable(): for a
+        // Class::method name that runs the autoloader, so a refused template could still
+        // make the host load classes and tell from the error which of them exist.
 
         // {$.php.foo()} and {$.call.foo()} used to reach call_user_func_array() without
         // consulting any option, so they bypassed DENY_PHP_CALLS and the DENY_NATIVE_FUNCS
@@ -195,7 +206,11 @@ class Accessor {
         if ($tpl->getOptions() & \pbFenom::DENY_PHP_CALLS) {
             throw new \LogicException("Callback $dotted is disabled");
         }
-        if (!str_contains($callable, '::') && !$tpl->getStorage()->isAllowedFunctionIn($callable, $tpl)) {
+        // without DENY_NATIVE_FUNCS there is no whitelist: a missing function is a typo,
+        // reported by is_callable() below
+        if (!str_contains($callable, '::')
+            && (($tpl->getOptions() | $tpl->getStorage()->getOptions()) & \pbFenom::DENY_NATIVE_FUNCS)
+            && !$tpl->getStorage()->isAllowedFunctionIn($callable, $tpl)) {
             throw new \LogicException("Callback $dotted is not allowed");
         }
 
@@ -215,6 +230,10 @@ class Accessor {
             if (!$allowed) {
                 throw new \LogicException("Callback $dotted is not available by settings");
             }
+        }
+        // every policy allows the call: only now is a callable that does not exist a typo
+        if(!is_callable($callable)) {
+            throw new \RuntimeException("PHP method $dotted does not exists.");
         }
         if($tokens->is('(')) {
             $arguments = 'array'.$tpl->parseArgs($tokens).'';

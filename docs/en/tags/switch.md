@@ -44,3 +44,22 @@ It is new item
 It is new or current item
 It is new item, again
 ```
+
+### {break} and {continue}
+
+`{switch}` has no `{break}` of its own: a case ends at the next `{case}` or `{/switch}`.
+`{break}` and `{continue}` inside a `{switch}` belong to the enclosing `{foreach}`, `{for}`
+or `{while}` and act on that loop. Outside a loop they are a compile error.
+
+```smarty
+{foreach $items as $item}
+    {switch $item.type}
+    {case 'stop'}
+        {break}    {* leaves the foreach *}
+    {case 'skip'}
+        {continue} {* goes to the next item *}
+    {case default}
+        {$item.title}
+    {/switch}
+{/foreach}
+```

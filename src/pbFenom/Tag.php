@@ -242,10 +242,10 @@ class Tag extends \ArrayObject
      */
     public function cutContent(): string
     {
-        $content = '';
-        while (count($this->_body) > $this->_offset) {
-            $content = array_pop($this->_body) . $content;
-        }
+        // one splice instead of popping and prepending chunk by chunk, which copied the
+        // growing content again for every chunk (quadratic in the size of the content)
+        $content = implode('', array_splice($this->_body, $this->_offset));
+        $this->tpl->trackBodySize(-strlen($content));
         return $content;
     }
 
@@ -256,10 +256,11 @@ class Tag extends \ArrayObject
      */
     public function replaceContent($new_content)
     {
-        while (count($this->_body) > $this->_offset) {
-            array_pop($this->_body);
+        $removed = 0;
+        foreach (array_splice($this->_body, $this->_offset, null, [$new_content]) as $chunk) {
+            $removed += strlen($chunk);
         }
-        $this->_body[] = $new_content;
+        $this->tpl->trackBodySize(strlen($new_content) - $removed);
     }
 
     /**

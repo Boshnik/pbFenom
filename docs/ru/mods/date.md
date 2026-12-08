@@ -7,7 +7,8 @@
 {$value|date:$format}
 ```
 
-`$value` — UNIX-таймстамп (числом или числовой строкой), объект `DateTime` либо любая
+`$value` — UNIX-таймстамп (числом или числовой строкой), объект `DateTime` или
+`DateTimeImmutable` (любой `DateTimeInterface`) либо любая
 строка, понятная `strtotime()`. Неразобранная строка заменяется текущим временем.
 `$format` по умолчанию `"Y m d"`, синтаксис — как у [`date()`](https://www.php.net/manual/ru/function.date.php).
 

@@ -20,15 +20,49 @@ we will coordinate before publishing details.
 
 ## Notes for integrators
 
-Two properties of the engine are worth knowing when deploying it:
+Properties of the engine worth knowing when deploying it:
 
 * **The compile directory contains executable PHP.** Compiled templates are `include`d
   unconditionally, so that directory must not be shared with other users and must not be
-  reachable over HTTP. pbFenom refuses a world-writable compile directory and writes
-  cache files with mode `0640`.
+  reachable over HTTP. pbFenom refuses a compile directory that is not set, is not a
+  directory or is world-writable, and writes cache files with mode `0640`.
 * **Auto-escaping is HTML-text escaping, not context-aware.** It does not make a URL
-  safe: `javascript:` in an `href` passes through untouched. Validate schemes yourself,
-  and see [the escape modifier](docs/en/mods/escape.md) for the available strategies.
+  safe: `javascript:` in an `href` passes through untouched, and `|escape:'html'` /
+  `|escape:'attr'` do not stop it either. For a URL in a quoted `href` / `src` use
+  `{$url|escape:'href'}` (since 1.3.0): only `http(s)://`, `mailto:`, `tel:` and links
+  without a scheme pass, anything else becomes `''`. Under `auto_escape` an explicit
+  `|escape` is escaped a second time (`&` becomes `&amp;amp;`), so write
+  `{raw $url|escape:'href'}` there. See [the escape modifier](docs/en/mods/escape.md) for
+  the available strategies.
 
-If templates are authored by users who are not fully trusted, combine the `disable_*`
-options — see [Sandboxing](docs/en/configuration.md#sandboxing-untrusted-templates).
+## Untrusted template authors
+
+If templates are authored by users who are not fully trusted, turn on the `sandbox` preset
+(`pbFenom::SANDBOX`: `disable_native_funcs`, `disable_methods`, `disable_php_calls`,
+`disable_accessor`), for the whole instance or per template through
+`getTemplate($name, $options)` / `compileCode($code, $name, $options)` — see
+[Sandboxing](docs/en/configuration.md#sandboxing-untrusted-templates). Since 1.3.0 the
+sandbox no longer lets a template reach the engine through `{$.tpl.storage}` or read
+constants through `constant()`.
+
+The sandbox restricts what a template can call, not everything it can do. Known limits:
+
+* **Loops.** `{for $i = 1 to=1000000000}`, `{while true}` and nested loops run until
+  `max_execution_time` or `memory_limit` stops them. Compile-time growth is capped
+  (`pbFenom::$max_compiled_size`, and `pbFenom::$max_template_depth` /
+  `MAX_MACRO_RECURSIVE` for recursion), render time is not: set PHP limits or render in a
+  separate process.
+* **Regular expressions.** `ereplace`, `ematch` and `esplit` take the pattern from the
+  template; a catastrophic-backtracking pattern burns CPU up to `pcre.backtrack_limit`.
+* **Raw output.** `{raw …}`, the `:raw` tag option, `{autoescape false}` and
+  `{escape false}` are always available, so a template author can print any HTML or script.
+  `auto_escape` protects the values passed to a template, not the page from its author.
+* **`is const` / `is callable`.** These tests run `defined()` and `is_callable()` on a name
+  the template chooses: they tell whether a constant, function or `'Class::method'` exists
+  (not a constant's value) and run the autoloader for that class name, under the sandbox
+  too. Keep autoloaders free of side effects.
+* **Data and host code.** Public properties of any object passed in are readable, and
+  functions, modifiers, tags and accessors the host registers run unchecked. Pass templates
+  only the data their authors may see.
+* **Template reach.** `{include}`, `{insert}`, `{extends}`, `{use}`, `{import}` and
+  `{$.fetch()}` reach every template the provider serves.

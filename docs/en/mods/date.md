@@ -7,7 +7,8 @@ Formats a date with PHP's `date()`.
 {$value|date:$format}
 ```
 
-`$value` may be a UNIX timestamp (int or numeric string), a `DateTime`, or any string
+`$value` may be a UNIX timestamp (int or numeric string), a `DateTime`, a `DateTimeImmutable`
+(any `DateTimeInterface`), or any string
 `strtotime()` understands. An unparsable string falls back to the current time.
 `$format` defaults to `"Y m d"` and uses [`date()` syntax](https://www.php.net/manual/function.date.php).
 

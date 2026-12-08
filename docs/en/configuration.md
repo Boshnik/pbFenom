@@ -10,7 +10,10 @@ $fenom->setCompileDir($dir);
 ```
 
 Sets the directory where compiled templates are stored. There is **no default** — it
-must be passed to `pbFenom::factory()` or set explicitly, and it must be writable.
+must be passed to `pbFenom::factory()` or set explicitly, and it must be a writable
+directory (a regular file is refused with `LogicException`). Without one, loading a
+template throws `LogicException("Compile directory is not set")`; only what stores nothing
+works then — `compileCode()`, `compile($name, false)` and the `disable_cache` option.
 
 Compiled templates are PHP files that are `include`d unconditionally, so the compile
 directory is executable code. It must not be shared with other users and must not be
@@ -35,11 +38,18 @@ several applications apart inside one directory:
 $fenom->setCompileId('admin_');
 ```
 
+A compiled filename is the compile ID, a readable part made from the template name, and
+`.<32 hex>.php`; while it is written the temporary file adds `.<16 hex>.tmp`. All of it is
+kept within 255 bytes (`NAME_MAX` of ext4, XFS, APFS, tmpfs): a template name that does not
+fit (`pbFenom::$filename_length`, 200 bytes, or less when the compile ID is long) is
+replaced by its sha1, and a compile ID longer than 197 bytes is refused with
+`InvalidArgumentException`.
+
 You rarely need it — the cache key already includes a fingerprint of the registered
-modifiers, tags, accessors, tests, function whitelist, call filters and the charset (see
-`getSignature()` below). It does not include the [source filters](#callbacks-and-filters),
-so two instances that differ only in their filters need different compile ids or
-directories.
+modifiers, tags, accessors, tests, function whitelist, call filters, source filters and the
+charset (see `getSignature()` below). A closure filter counts there only as "a closure", so
+two instances that differ only in *which* closure filters they added need different compile
+ids or directories.
 
 ### Template settings
 
@@ -155,12 +165,24 @@ artifact of its own, and everything it reaches is compiled under the same option
 templates of the instance are not affected. `auto_reload`, `force_compile` and
 `disable_cache` are read from the instance only.
 
+A template compiled from a string takes the same options as the third argument of
+`compileCode()`, with the same inheritance; the templates it reaches by name get artifacts
+of their own, and the instance keeps none of the options, also when the compile fails:
+
+```php
+$fenom->compileCode($code, 'chunk:42', pbFenom::SANDBOX | pbFenom::AUTO_ESCAPE)->fetch($vars);
+```
+
 Under the sandbox a template cannot:
 
 * call PHP functions outside the allowed list (`{phpversion()}` fails as an unknown
-  function); extend the list with `addAllowedFunctions()`;
+  function). `getAllowedFunctions()` returns the list; extend it with
+  `addAllowedFunctions()`, shrink it with `removeAllowedFunctions()` or replace it with
+  `setAllowedFunctions()`. Since 1.3.0 it does not include `constant()`, which read any
+  global or class constant (`{constant('MODX_CORE_PATH')}`) with `{$.const}` refused;
+  `addAllowedFunctions(['constant'])` brings it back;
 * call a method on any object, wherever the chain starts: `{$user->delete()}`,
-  `{make()->run()}`, `{$.tpl.storage->setOptions(0)}`;
+  `{make()->run()}`, `{$.app->run()}` (an accessor the host registered);
 * call static methods (`{App::boot()}`) or reach PHP through `{$.php}` / `{$.call}`;
 * use any `{$.…}` accessor except those whitelisted with `allowAccessors()`.
 
@@ -168,6 +190,12 @@ The checks are consistent: a call blocked as `{phpversion()}` is also blocked as
 `{$.php.phpversion()}`. A violation is reported at compile time as
 `pbFenom\Error\SecurityException`, except a function outside the allowed list, which is a
 `CompileException` ("Function … not found").
+
+For `{$.php}` / `{$.call}` every policy — `disable_php_calls`, the allowed-function list
+under `disable_native_funcs` and the call filters — is decided by the name before the
+callable is looked up, so a refused `{$.php.Some.Class::run()}` never wakes the autoloader
+and does not tell whether the class exists. Only a call every policy allows can be reported
+as missing ("PHP method … does not exists").
 
 To let a narrow set of callables through `{$.php}` / `{$.call}` once `disable_php_calls`
 is lifted, register call filters; **any** matching filter allows the call:
@@ -188,7 +216,7 @@ $fenom->allowAccessors(['block', 'tpl']);
 // {$.block.sidebar} and {$.tpl.name} compile, {$.server.PATH} is refused
 ```
 
-The whitelist is cumulative, `getAllowedAccessors()` returns it, it matters only while
+The whitelist is cumulative, `getAllowedAccessors()` returns it, `isAllowedAccessor($name)` checks one name, it matters only while
 `disable_accessor` is on, and it is part of the [cache signature](#cache-signature). It
 lifts `disable_accessor` and nothing else: a whitelisted `{$.php}` / `{$.call}` is still
 refused by `disable_php_calls` (and, with that lifted, still obeys the allowed-function list
@@ -200,16 +228,17 @@ What a whitelisted built-in accessor gives the template:
 | Accessor | Exposes |
 | -------- | ------- |
 | `block`, `version` | whether a block is defined; the pbFenom version. Harmless. |
-| `tpl` | name, base name, scheme, modification time and options of the current template, plus the engine and provider objects (`$.tpl.storage`, `$.tpl.provider`). |
+| `tpl` | metadata of the current template: `name`, `basename`, `scm`, `options`, `time`, `depends`. Harmless. Nothing else compiles: since 1.3.0 `$.tpl.storage` (the engine), `$.tpl.provider` and every other property are a `CompileException` in every mode, sandbox or not. |
 | `const` | the value of any constant, class constants included. |
 | `get`, `post`, `request`, `cookie`, `files`, `session`, `server`, `env`, `globals` | read access to the superglobal: secrets in `$_SERVER` / `$_ENV`, session data, every global variable. |
 | `fetch` | any template the provider serves, by a name computed at render time. It is compiled under the same options, sandbox included — the reach of `{include}`. |
 | `php`, `call` | nothing while `disable_php_calls` is on. |
 
-**Do not lift `disable_methods` while `tpl`, `globals`, `session` or another accessor
-that can return an object is whitelisted.** `$.tpl.storage` is the engine itself:
-with methods allowed, `{set $x = $.tpl.storage->setOptions(0)}` switches the sandbox off
-for everything compiled after it.
+**Do not lift `disable_methods` while `globals`, `session` or another accessor that can
+return an object is whitelisted:** with methods allowed, the template calls any public
+method of whatever object it reaches through them. Before 1.3.0 `$.tpl.storage` handed out
+the engine itself, and `{set $x = $.tpl.storage->setOptions(0)}` switched the sandbox off
+for everything compiled after it; `$.tpl` now hands out no object at all.
 
 Accessors the host registers with `addAccessor()`, `addAccessorSmart()` or
 `addAccessorCallback()` run host code; whitelisting one gives the template whatever that
@@ -222,19 +251,30 @@ code does, and the other flags do not look inside it.
   array elements. Pass templates only the data they may see.
 * **Host-registered callables.** Functions, modifiers, tags and accessors you register run
   their PHP unchecked; the `disable_*` flags only stop a method being called on what they
-  return. The default allowed functions include `constant()`, so `{constant('DB_PASSWORD')}`
-  works even with `{$.const}` refused.
+  return. A function put on the allowed list is not checked either:
+  after `addAllowedFunctions(['constant'])`, `{constant('DB_PASSWORD')}` reads any constant
+  even with `{$.const}` refused.
 * **Regular expressions.** `ereplace`, `ematch` and `esplit` take the pattern from the
   template, so a catastrophic-backtracking pattern burns CPU up to `pcre.backtrack_limit`.
 * **Templates.** `{include}`, `{insert}`, `{extends}`, `{use}` and `{$.fetch}` reach every
   template the provider serves, by a name the template chooses. Point the provider only at
   templates the authors may read.
+* **`is const` and `is callable`.** These tests are PHP's `defined()` and `is_callable()`,
+  outside the allowed-function list and the accessor whitelist. `{if 'App\Secret::KEY' is const}`
+  tells whether a global or class constant exists (not its value), `{if $name is callable}`
+  whether a function or a `'Class::method'` exists, and both run the autoloader for a class
+  name the template chooses — under the sandbox too. Keep autoloaders free of side effects.
 * **Time and memory.** There is no protection against denial of service:
-  `{for $i = 1 to=1000000000}`, nested loops and huge strings run until
+  `{for $i = 1 to=1000000000}`, `{while true}`, nested loops and huge strings run until
   `max_execution_time` or `memory_limit` stops them. The [recursion limit](#recursion-limit)
-  only stops infinite `{include}` / `{macro}` recursion. Use PHP limits or a separate
-  process.
-* **Output escaping.** The sandbox does not turn on `auto_escape`.
+  only stops infinite `{include}` / `{insert}` / `{import}` / `{macro}` recursion, and the
+  compiled size limit there only stops a template that compiles to too much code (a
+  "macro bomb"), not what it does at render time. Use PHP limits or a separate process.
+* **Output escaping.** The sandbox does not turn on `auto_escape`, and a template can always
+  print raw output: `{raw …}`, the `:raw` tag option, `{autoescape false}` and
+  `{escape false}` are not restricted. Auto-escaping protects values passed to a template,
+  not against its author. Even with it on, a URL needs `|escape:'href'`, see
+  [escape](./mods/escape.md).
 
 ### About eval()
 
@@ -253,19 +293,31 @@ Note that neither of those two modes can benefit from opcache: there is no file 
 
 ### Recursion limit
 
-Cyclic `{include}`, `{insert}` and `{extends}`, and runaway `{macro}` recursion, abort
-with an ordinary exception instead of exhausting the PHP stack or memory.
+Cyclic `{include}`, `{insert}`, `{import}` and `{extends}`, and runaway `{macro}` recursion,
+abort with an ordinary exception instead of exhausting the PHP stack or memory.
 
 ```php
-pbFenom::$max_template_depth = 32;      // templates, a static property: may be changed
-pbFenom::MAX_MACRO_RECURSIVE;           // macros, a class constant: 32
+pbFenom::$max_template_depth = 32;          // templates, a static property: may be changed
+pbFenom::MAX_MACRO_RECURSIVE;               // macros, a class constant: 32
+pbFenom::$max_compiled_size  = 2_097_152;   // compiled code per template, bytes; 0 = no limit
 ```
 
-A cyclic `{insert}` or `{extends}` is caught while compiling and throws
+A cyclic `{insert}`, `{import}` or `{extends}` is caught while compiling and throws
 `pbFenom\Error\CompileException`; a cyclic `{include}` and a runaway macro are caught while
 rendering and throw `pbFenom\Error\TemplateException`. The limit counts nesting, not
 cycles, so legitimate nesting deeper than `$max_template_depth` is refused too: raise the
 property if your templates need it.
+
+A non-recursive macro is pasted into the compiled template at every call, so a few hundred
+bytes of macros calling macros (8 levels of 10 calls each) would compile to gigabytes.
+`$max_compiled_size` caps the compiled code one template holds while it is compiled: its
+text, the code of its tags, the macros it defines (a macro definition counts once, and
+again at every call) and whatever `{insert}` or `{include}` under `force_include` pastes
+in. A template over the limit throws `pbFenom\Error\CompileException` ("Compiled template
+exceeds maximum size") naming the template and line, before the code is built and before
+anything is written to the compile directory. Every template is counted on its own: an
+included or inserted template has a limit of its own. Raise the property for unusually
+large templates, or set it to `0` to switch the check off.
 
 ### Charset
 
@@ -313,9 +365,11 @@ $fenom->getSignature(); // e.g. "91447a6622bb"
 A digest of everything that can change generated code or decide whether a template
 compiles: the registered modifiers and tests; each tag's type, string callbacks and nested
 tags; each accessor's string callback, or the PHP code and parser of an
-`addAccessorSmart()` accessor; the `addAllowedFunctions()` whitelist; the
-`allowAccessors()` whitelist; the `addCallFilter()` patterns; the charset and whether it
-matches `default_charset`; and the cache format version. It is folded into every compiled
+`addAccessorSmart()` accessor; the allowed-function whitelist (`addAllowedFunctions()`,
+`setAllowedFunctions()`, `removeAllowedFunctions()`); the
+`allowAccessors()` whitelist; the `addCallFilter()` patterns; the
+[source filters](#callbacks-and-filters), in the order they were added; the charset and
+whether it matches `default_charset`; and the cache format version. It is folded into every compiled
 filename, so two differently configured instances can safely share one compile directory,
 while identically configured ones share artifacts whatever order they registered things
 in. Closure callables are replaced by a marker on purpose — they compile to a runtime
@@ -323,17 +377,22 @@ in. Closure callables are replaced by a marker on purpose — they compile to a 
 destabilise the key between processes. Other objects count by class.
 
 The value is memoised. Every registering method resets it, and a change of
-`pbFenom::$charset` or `default_charset` is picked up on the next call. Tags and
-modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not part of it,
-and neither are the [source filters](#callbacks-and-filters).
+`pbFenom::$charset` or `default_charset` is picked up on the next call. Resetting it also
+empties the instance's in-memory template cache (as `flush()` does), so the next `fetch()`
+after `addModifier()`, `addFilter()`, `allowAccessors()` and the like on a live instance
+uses the new configuration; a `Render` you already hold keeps the code it was compiled
+with. Tags and modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not
+part of it.
 
 ### Callbacks and filters
 
 Filters change the template while it is compiled; they run in the order they were added
-and are not called at render time. They are **not** part of the
-[cache signature](#cache-signature): after adding or changing one, remove the compiled
-templates with `clearAllCompiles()` (or turn on *force_compile* while developing),
-otherwise artifacts compiled without it keep being served.
+and are not called at render time. They are part of the
+[cache signature](#cache-signature) in order: a string or array callable by its name, a
+closure only as a marker. Adding a filter therefore compiles templates anew, but after
+changing the code of a closure filter remove the compiled templates with
+`clearAllCompiles()` (or turn on *force_compile* while developing), otherwise artifacts
+compiled with the old closure keep being served.
 
 #### Before compile callback
 

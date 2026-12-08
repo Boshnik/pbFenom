@@ -42,6 +42,11 @@ class Template extends Render
     const MAX_TAG_END_ATTEMPTS = 1000;
 
     /**
+     * Error for a write through the nullsafe operator: {set $a?->b = 1}, {$a?->b++} …
+     */
+    const NULLSAFE_WRITE = "Can't use the nullsafe operator ?-> in write context";
+
+    /**
      * Disable array parser.
      */
     const DENY_ARRAY = 1;
@@ -108,6 +113,14 @@ class Template extends Render
      * @var string[]
      */
     private array $_body = [];
+    /**
+     * Bytes of compiled code the template holds while it is parsed: the chunks of
+     * $_body plus the bodies of the macros defined so far, checked against
+     * pbFenom::$max_compiled_size. Kept as a running total (appends add, Tag::cutContent()
+     * and Tag::replaceContent() subtract what they take out) so no check has to measure
+     * the body.
+     */
+    private int $_body_bytes = 0;
     private int $_compile_stage = 0;
 
     /**
@@ -254,6 +267,22 @@ class Template extends Render
         $this->_compile_stage = self::COMPILE_STAGE_PRE_FILTERED;
 
         while (($start = strpos($this->_src, '{', $pos)) !== false) { // search open-symbol of tags
+            if ($this->_ignore !== null) {
+                // the body of {ignore} (or of a tag with the :ignore option) is text up to the
+                // first closing tag: comments, lone braces and other tags inside it are copied
+                $close_tag = '{/' . $this->_ignore . '}';
+                $close     = strpos($this->_src, $close_tag, $pos);
+                if ($close === false) {
+                    break; // the rest is appended below, the open tag is reported as unclosed
+                }
+                $this->_appendText(substr($this->_src, $pos, $close - $pos));
+                $tag           = '/' . $this->_ignore;
+                $this->_ignore = null;
+                $this->_appendCode($this->parseTag(new Tokenizer($tag)), $close_tag);
+                $end = $close + strlen($close_tag) - 1;
+                $pos = $end + 1;
+                continue;
+            }
             switch (substr($this->_src, $start + 1, 1)) { // check next character
                 case "\n":
                 case "\r":
@@ -267,7 +296,8 @@ class Template extends Render
                     // append the text before the comment first: it advances $this->_line
                     // to the line the comment opens on
                     $this->_appendText(substr($this->_src, $pos, $start - $pos));
-                    $end = strpos($this->_src, '*}', $start); // find end of the comment block
+                    // find end of the comment block; not from $start + 1: `{*}` does not close itself
+                    $end = strpos($this->_src, '*}', $start + 2);
                     if ($end === false) {
                         throw new CompileException("Unclosed comment block in {$this->_name} line {$this->_line}", 0, 1, $this->_name, $this->_line);
                     }
@@ -280,6 +310,9 @@ class Template extends Render
                     $this->_appendText(substr($this->_src, $pos, $start - $pos));
                     $end      = $start + 1;
                     $attempts = 0;
+                    if ($end + 1 >= strlen($this->_src)) { // `{` is the last character of the template
+                        throw new CompileException("Unclosed tag in {$this->_name} line {$this->_line}", 0, 1, $this->_name, $this->_line);
+                    }
                     do {
                         if (++$attempts > self::MAX_TAG_END_ATTEMPTS) {
                             throw new CompileException("Unclosed string in tag in {$this->_name} line {$this->_line} (not closed within " . self::MAX_TAG_END_ATTEMPTS . " '}')", 0, 1, $this->_name, $this->_line);
@@ -294,15 +327,6 @@ class Template extends Render
                             $start + 1, // skip '{'
                             $end - $start - 1 // skip '}'
                         );
-
-                        if ($this->_ignore) { // check ignore
-                            if ($tag === '/' . $this->_ignore) { // turn off ignore
-                                $this->_ignore = null;
-                            } else { // still ignore
-                                $this->_appendText('{' . $tag . '}');
-                                continue;
-                            }
-                        }
 
                         if ($this->_tag_filters) {
                             foreach ($this->_tag_filters as $filter) {
@@ -326,7 +350,6 @@ class Template extends Render
         }
         $this->_compile_stage = self::COMPILE_STAGE_PARSED;
 
-        gc_collect_cycles();
         $this->_appendText(substr($this->_src, $end ? $end + 1 : 0)); // append tail of the template
         if ($this->_stack) {
             $_names = array();
@@ -435,6 +458,9 @@ class Template extends Render
      */
     private function _appendText(string $text)
     {
+        if ($text === '') { // between adjacent tags, or after a tag that ends the template
+            return;
+        }
         $this->_line += substr_count($text, "\n");
         $strip = $this->_options & pbFenom::AUTO_STRIP;
         if ($this->_filters) {
@@ -464,6 +490,7 @@ class Template extends Render
             }
             $text = str_replace("> <", "><", $stripped ?? $flat);
         }
+        $this->_growBody(strlen($text));
         $this->_body[] = $text;
     }
 
@@ -483,11 +510,61 @@ class Template extends Render
                 // `*/` anywhere in the tag source would close this comment early and turn
                 // the remainder of the tag into executable PHP, regardless of any DENY_* option
                 $comment = str_replace('*/', '*\\/', "{$this->_name}:{$this->_line}: {$source}");
-                $this->_body[] = "<?php\n/* {$comment} */\n $code ?>";
+                $chunk   = "<?php\n/* {$comment} */\n $code ?>";
             } else {
-                $this->_body[] = "<?php\n $code ?>";
+                $chunk = "<?php\n $code ?>";
             }
+            $this->_growBody(strlen($chunk));
+            $this->_body[] = $chunk;
         }
+    }
+
+    /**
+     * Refuse to grow the compiled code by $bytes more when that would exceed
+     * pbFenom::$max_compiled_size. Called before something big is built: an inlined
+     * macro, {insert}, an {include} under FORCE_INCLUDE.
+     *
+     * @throws InvalidUsageException
+     */
+    public function checkBodySize(int $bytes): void
+    {
+        $limit = \pbFenom::$max_compiled_size;
+        if ($limit > 0 && $bytes > 0 && $this->_body_bytes + $bytes > $limit) {
+            throw new InvalidUsageException(
+                "Compiled template exceeds maximum size (" . ($this->_body_bytes + $bytes)
+                . " bytes, pbFenom::\$max_compiled_size is $limit)"
+            );
+        }
+    }
+
+    /**
+     * Account for compiled code added to (positive $bytes) or taken out of the body other
+     * than through the template's own appends: Tag::cutContent(), Tag::replaceContent()
+     * and a macro definition kept after {/macro}.
+     *
+     * @internal
+     * @throws InvalidUsageException when the compiled code would exceed pbFenom::$max_compiled_size
+     */
+    public function trackBodySize(int $bytes): void
+    {
+        $this->checkBodySize($bytes);
+        $this->_body_bytes += $bytes;
+    }
+
+    /**
+     * checkBodySize() for an append: compile() calls it outside parseTag(), so the error
+     * names the template and line itself.
+     *
+     * @throws CompileException
+     */
+    private function _growBody(int $bytes): void
+    {
+        try {
+            $this->checkBodySize($bytes);
+        } catch (InvalidUsageException $e) {
+            throw new CompileException($e->getMessage() . " in {$this->_name} line {$this->_line}", 0, E_ERROR, $this->_name, $this->_line, $e);
+        }
+        $this->_body_bytes += $bytes;
     }
 
     /**
@@ -680,6 +757,7 @@ class Template extends Render
         $parent->ext_stack = $this->ext_stack;
         $parent->compile();
         $this->_body = $parent->_body;
+        $this->_body_bytes = $parent->_body_bytes;
         $this->_src  = $parent->_src;
         $this->addDepend($parent);
         return $parent;
@@ -817,14 +895,21 @@ class Template extends Render
     {
         $exp  = array();
         $var  = false; // last term was: true - variable, false - mixed
+        $nullsafe = false; // last term was a plain path through ?->: checked like a variable, never written
         $op   = false; // last exp was operator
         $cond = false; // was comparison operator
         $coalesce = false; // was ?? since $start
         $start = 0; // first item after the last operator PHP ranks below a ternary
+        $cond_start = 0; // first item of a ternary's condition: after the last and, or, xor or assignment
+        $check_start = 0; // first item a check operator ($a?, $a!) tests: also after the last &&, ||
         while ($tokens->valid()) {
             // parse term
-            $term = $this->parseTerm($tokens, $var, -1); // term of the expression
+            $term = $this->parseTerm($tokens, $var, -1, $nullsafe); // term of the expression
             if ($term !== "") {
+                // a plain path through ?-> cannot be written to (parseTerm() refuses that),
+                // but it is checked like a plain variable: isset($a?->b) and
+                // empty($a?->b) are valid PHP and quiet on a missing property
+                $var = $var || $nullsafe;
                 if ($tokens->is('~') && !$tokens->isNext('=')) {
                     // concatenation takes its operands before any other binary operator
                     $term = $this->parseConcat($tokens, $term);
@@ -854,10 +939,18 @@ class Template extends Render
                         $term = '(' . implode(' ', array_splice($exp, $start)) . ' ' . $term . ')';
                         $coalesce = false;
                         $var  = false;
-                    } elseif ($cond) {
-                        $term = array_pop($exp) . ' ' . $term;
-                        $term = '(' . array_pop($exp) . ' ' . $term . ')';
-                        $var  = false;
+                    } else {
+                        // Arithmetic, comparison, bitwise operators, && and || rank above a
+                        // ternary, as in PHP: {$a && $b == 1 ? …} tests ($a && $b == 1). A check
+                        // operator without branches ($b?, $b!) tests the operand after the last
+                        // && or ||, so {if $a && $b!} stays $a && isset($b).
+                        $check = !$tokens->isNext(':', '?') && (!$tokens->nextToken()
+                                || $tokens->isNext(Tokenizer::MACRO_BINARY, Tokenizer::MACRO_BOOLEAN, Tokenizer::MACRO_MATH));
+                        $from  = $check ? $check_start : $cond_start;
+                        if (count($exp) > $from) {
+                            $term = '(' . implode(' ', array_splice($exp, $from)) . ' ' . $term . ')';
+                            $var  = false;
+                        }
                     }
                     $term = $this->parseTernary($tokens, $term, $var);
                     $var  = false;
@@ -879,10 +972,11 @@ class Template extends Render
                     $cond = true;
                 } elseif ($tokens->is(Tokenizer::MACRO_BOOLEAN)) {
                     $cond = false;
+                    $check_start = count($exp) + 1;
                 }
                 if ($tokens->is(T_LOGICAL_AND, T_LOGICAL_OR, T_LOGICAL_XOR)) {
                     $coalesce = false;
-                    $start = count($exp) + 1;
+                    $start = $cond_start = $check_start = count($exp) + 1;
                 }
                 $op = $tokens->getAndNext();
             } elseif ($tokens->is(T_COALESCE)) { // null coalescing: $a ?? $b, PHP itself applies associativity and precedence
@@ -898,14 +992,17 @@ class Template extends Render
                     $op = '[]=';
                 }
                 $coalesce = false;
-                $start = count($exp) + 1;
+                $start = $cond_start = $check_start = count($exp) + 1;
             } elseif ($tokens->is('|')) { // bitwise or: $a | $b; a "|" before a name is a modifier, see parseTerm()
                 $op = $tokens->getAndNext();
             } elseif ($tokens->is('~') && $tokens->isNext('=')) { // assignment with concatenation: $a ~= 'asd'
+                if (!$var) {
+                    break;
+                }
                 $tokens->next()->next();
                 $op = ".=";
                 $coalesce = false;
-                $start = count($exp) + 1;
+                $start = $cond_start = $check_start = count($exp) + 1;
             } else {
                 break;
             }
@@ -918,7 +1015,7 @@ class Template extends Render
             throw new UnexpectedTokenException($tokens);
         }
 
-        if (count($exp) == 1 && $var) {
+        if (count($exp) == 1 && $var && !$nullsafe) {
             $is_var = true;
         }
         return implode(' ', $exp);
@@ -930,11 +1027,14 @@ class Template extends Render
      * @param Tokenizer $tokens
      * @param bool $is_var is parsed term - plain variable
      * @param int $allows
+     * @param bool $nullsafe is parsed term a plain variable path through ?-> ({$a?->b}): read-only,
+     *                       so $is_var is false, but it may be checked with isset()/empty()
      * @return string
      */
-    public function parseTerm(Tokenizer $tokens, ?bool &$is_var = false, int $allows = -1): string
+    public function parseTerm(Tokenizer $tokens, ?bool &$is_var = false, int $allows = -1, ?bool &$nullsafe = false): string
     {
         $is_var = false;
+        $nullsafe = false;
         if ($tokens->is(Tokenizer::MACRO_UNARY)) {
             $unary = $tokens->getAndNext();
         } else {
@@ -957,7 +1057,9 @@ class Template extends Render
             case '$':
                 $code = $this->parseAccessor($tokens, $is_var);
                 if (!$is_var) {
-                    if($tokens->is(T_OBJECT_OPERATOR)) {
+                    // an accessor that ends in a ?-> path ({$.probe?->run()}) is not a
+                    // variable either, so the call after it is checked here
+                    if($tokens->is(T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR) || $this->isMethodCallNext($tokens)) {
                         if ($this->_options & pbFenom::DENY_METHODS) {
                             throw new \LogicException("Forbidden to call methods");
                         }
@@ -970,13 +1072,19 @@ class Template extends Render
             /* no break */
             case T_VARIABLE:
                 if (!isset($code)) {
-                    $code = $this->parseVariable($tokens);
+                    $code = $this->parseReadVariable($tokens, null, $nullsafe);
                 }
-                if ($tokens->is("(") && $tokens->hasBackList(T_STRING, T_OBJECT_OPERATOR)) {
+                if ($this->isMethodCallNext($tokens)) {
                     if ($this->_options & pbFenom::DENY_METHODS) {
                         throw new \LogicException("Forbidden to call methods");
                     }
+                    $nullsafe = false;
                     $code = $unary . $this->parseChain($tokens, $code);
+                } elseif ($nullsafe && ($tokens->is(Tokenizer::MACRO_INCDEC, Tokenizer::MACRO_EQUALS)
+                        || ($tokens->is('[') && $tokens->isNext(']')) || ($tokens->is('~') && $tokens->isNext('=')))) {
+                    // PHP refuses ?-> in a write context when it compiles the template, with a
+                    // fatal error: refuse it here in every mode, FORCE_VERIFY included
+                    throw new InvalidUsageException(self::NULLSAFE_WRITE);
                 } elseif ($tokens->is(Tokenizer::MACRO_INCDEC)) {
                     if ($this->_options & pbFenom::FORCE_VERIFY) {
                         $code = $unary . '(isset(' . $code . ') ? ' . $code . $tokens->getAndNext() . ' : null)';
@@ -985,7 +1093,12 @@ class Template extends Render
                     }
                 } else {
                     if ($this->_options & pbFenom::FORCE_VERIFY) {
+                        $nullsafe = false;
                         $code = $unary . '(isset(' . $code . ') ? ' . $code . ' : null)';
+                    } elseif ($nullsafe) {
+                        // isset(-$a?->b) is not PHP: a unary operator makes it an expression
+                        $nullsafe = $unary === '';
+                        $code     = $unary . $code;
                     } else {
                         $is_var = true;
                         $code   = $unary . $code;
@@ -995,8 +1108,9 @@ class Template extends Render
             case T_DEC:
             case T_INC:
                 if ($this->_options & pbFenom::FORCE_VERIFY) {
+                    $op   = $tokens->getAndNext();
                     $var  = $this->parseVariable($tokens);
-                    $code = $unary . '(isset(' . $var . ') ? ' . $tokens->getAndNext() . $this->parseVariable($tokens) . ' : null)';
+                    $code = $unary . '(isset(' . $var . ') ? ' . $op . $var . ' : null)';
                 } else {
                     $code = $unary . $tokens->getAndNext() . $this->parseVariable($tokens);
                 }
@@ -1032,7 +1146,7 @@ class Template extends Render
             case T_EMPTY:
                 $func = $tokens->getAndNext();
                 if ($tokens->is("(") && $tokens->isNext(T_VARIABLE)) {
-                    $code = $unary . $func . "(" . $this->parseVariable($tokens->next()) . ")";
+                    $code = $unary . $func . "(" . $this->parseReadVariable($tokens->next()) . ")";
                     $tokens->need(')')->next();
                 } else {
                     throw new TokenizeException("Unexpected token " . $tokens->getNext() . ", isset() and empty() accept only variables");
@@ -1054,10 +1168,11 @@ class Template extends Render
         if (($allows & self::TERM_MODS) && $this->isModifierNext($tokens)) {
             $code   = $this->parseModifier($tokens, $code);
             $is_var = false;
+            $nullsafe = false;
         }
         if (($allows & self::TERM_RANGE) && $tokens->is('.') && $tokens->isNext('.')) {
             $tokens->next()->next();
-            $to = $this->parseTerm($tokens, $var, 0);
+            $to = $this->parseTerm($tokens, $to_is_var, 0);
             if ($to === "") {
                 throw new UnexpectedTokenException($tokens);
             }
@@ -1072,6 +1187,7 @@ class Template extends Render
                 $code = $this->parseModifier($tokens, $code);
             }
             $is_var = false;
+            $nullsafe = false;
         }
         return $code;
     }
@@ -1086,6 +1202,18 @@ class Template extends Render
     private function isModifierNext(Tokenizer $tokens): bool
     {
         return $tokens->is('|') && $tokens->isNext(Tokenizer::MACRO_STRING, '\\');
+    }
+
+    /**
+     * Whether the current token is the "(" of a method call: one after ->name or ?->name.
+     *
+     * @param Tokenizer $tokens
+     * @return bool
+     */
+    private function isMethodCallNext(Tokenizer $tokens): bool
+    {
+        return $tokens->is('(') && ($tokens->hasBackList(T_STRING, T_OBJECT_OPERATOR)
+                || $tokens->hasBackList(T_STRING, T_NULLSAFE_OBJECT_OPERATOR));
     }
 
     /**
@@ -1120,7 +1248,7 @@ class Template extends Render
     }
 
     /**
-     * Parse call-chunks: $var->func()->func()->prop->func()->...
+     * Parse call-chunks: $var->func()->func()->prop->func()->..., with ?-> as well
      * @param Tokenizer $tokens
      * @param string $code start point (it is $var)
      * @return string
@@ -1138,14 +1266,17 @@ class Template extends Render
                 }
                 $code .= $this->parseArgs($tokens);
             }
-            if ($tokens->is(T_OBJECT_OPERATOR) && $tokens->isNext(T_STRING)) {
-                $code .= '->' . $tokens->next()->getAndNext();
+            if ($tokens->is(T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR)) {
+                // the operator must be followed by a name: {mk()->5} used to loop here
+                // forever, the loop going on at a "->" it never took
+                $code .= $tokens->getAndNext() . $tokens->get(T_STRING);
+                $tokens->next();
             }
             if ($tokens->current() === "." || $tokens->current() === "[") {
                 $code = substr($code, 0, -strlen($tokens->prevToken()[1]));
-                $code .= $this->parseVariable($tokens, $tokens->prevToken()[1]);
+                $code .= $this->parseReadVariable($tokens, $tokens->prevToken()[1]);
             }
-        } while ($tokens->is('(', T_OBJECT_OPERATOR));
+        } while ($tokens->is('(', T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR));
 
         return $code;
     }
@@ -1245,13 +1376,50 @@ class Template extends Render
 
     /**
      * Parse variable name: $a, $a.b, $a.b['c'], $a:index
+     *
+     * The variable may be written to, so the nullsafe operator ?-> is refused in it: PHP
+     * refuses $a?->b = 1, $a?->b++, unset($a?->b) and a reference to $a?->b with a fatal
+     * error when it compiles the template. A variable that is only read is parsed with
+     * parseReadVariable().
+     *
      * @param Tokenizer $tokens
      * @param string|null $var
      * @return string|null
      * @throws CompileException
+     * @throws InvalidUsageException on ?->
      */
     public function parseVariable(Tokenizer $tokens, ?string $var = null): ?string
     {
+        return $this->_parseVariable($tokens, $var, false, $nullsafe);
+    }
+
+    /**
+     * Parse a variable that is only read: like parseVariable(), and the nullsafe operator
+     * ?-> is accepted as well, {$user?->profile?->name}.
+     *
+     * @param Tokenizer $tokens
+     * @param string|null $var
+     * @param bool $nullsafe whether the path has a ?-> of its own (one inside [...] does
+     *                       not count): the caller must not write to it then
+     * @return string|null
+     * @throws CompileException
+     */
+    public function parseReadVariable(Tokenizer $tokens, ?string $var = null, ?bool &$nullsafe = false): ?string
+    {
+        return $this->_parseVariable($tokens, $var, true, $nullsafe);
+    }
+
+    /**
+     * @param Tokenizer $tokens
+     * @param string|null $var
+     * @param bool $read whether ?-> is accepted
+     * @param bool|null $nullsafe set to whether the path has a ?->
+     * @param-out bool $nullsafe
+     * @return string
+     */
+    private function _parseVariable(Tokenizer $tokens, ?string $var, bool $read, ?bool &$nullsafe): string
+    {
+        $nullsafe = false;
         if (!$var) {
             if ($tokens->isNext('@')) {
 //                $v = $tokens->get(T_VARIABLE);
@@ -1303,11 +1471,16 @@ class Template extends Render
                 $tokens->get("]");
                 $tokens->next();
                 $var .= $key;
-            } elseif ($t === T_DNUMBER) {
-                $var .= '[' . substr($tokens->getAndNext(), 1) . ']';
             } elseif ($t === T_OBJECT_OPERATOR) {
                 $var .= "->" . $tokens->getNext(T_STRING);
                 $tokens->next();
+            } elseif ($t === T_NULLSAFE_OBJECT_OPERATOR) {
+                if (!$read) {
+                    throw new InvalidUsageException(self::NULLSAFE_WRITE);
+                }
+                $var .= "?->" . $tokens->getNext(T_STRING);
+                $tokens->next();
+                $nullsafe = true;
             } else {
                 break;
             }
@@ -1325,7 +1498,7 @@ class Template extends Render
     {
         $accessor = $tokens->need('$')->next()->need('.')->next()->current();
         if (($this->_options & pbFenom::DENY_ACCESSOR)
-            && !in_array($accessor, $this->getStorage()->getAllowedAccessors(), true)) {
+            && !$this->getStorage()->isAllowedAccessor($accessor)) {
             // DENY_ACCESSOR used to be declared and mapped in setOptions() but never
             // checked anywhere, so `disable_accessor` silently enforced nothing.
             throw new \LogicException("Accessor \$.$accessor is disabled");
@@ -1776,6 +1949,8 @@ class Template extends Render
             // double-quoted PHP literal unescaped
             return '$tpl->callMacro(' . var_export($name, true) . ', ' . Compiler::toArray($args) . ');';
         } else {
+            // the body is pasted in whole at every call: refuse before building the copy
+            $this->checkBodySize(strlen($macro["body"]));
             $vars = $this->tmpVar();
             return $vars . ' = $var; $var = ' . Compiler::toArray($args) . ';' . PHP_EOL . '?>' .
             $macro["body"] . '<?php' . PHP_EOL . '$var = ' . $vars . '; unset(' . $vars . ');';
@@ -1866,7 +2041,9 @@ class Template extends Render
     public function parsePlainArg(Tokenizer $tokens, ?string &$static = null): string
     {
         if ($tokens->is(T_CONSTANT_ENCAPSED_STRING)) {
-            if ($tokens->isNext('|')) {
+            // a string followed by a modifier or an operator is the start of an expression:
+            // {include "inc_" ~ $name}, {extends $a ? "a.tpl" : "b.tpl"}
+            if ($tokens->isNext('|', '~', '?', '!', \T_COALESCE, \T_BOOLEAN_AND, \T_BOOLEAN_OR, Tokenizer::MACRO_MATH, Tokenizer::MACRO_COND)) {
                 return $this->parseExpr($tokens);
             } else {
                 $str    = $tokens->getAndNext();

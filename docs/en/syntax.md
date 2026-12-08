@@ -45,6 +45,20 @@ Methods of objects defined in PHP can be invoked by specifying the method name a
 <div class="user">Hello, <a href="/users/{$user->getId()}">{$user->getName()}</a>.</div>
 ```
 
+The nullsafe operator `?->` (PHP 8) reads a property or calls a method only when the value
+on its left is not `null`; otherwise the rest of the chain is skipped and the result is `null`:
+```smarty
+{$user?->profile?->name}             {* "" when $user or its profile is null *}
+{$user?->getName() ?? "guest"}
+{if $order?->customer?->email is set} … {/if}
+```
+It works after a variable, an accessor, a function or a method call (`{mk()?->name}`),
+and checks (`??`, `?:`, `is set`, `{if}`) read it as quietly as `->`. A nullsafe path is
+read-only, as in PHP: `{set $a?->b = 1}`, `{$a?->b = 1}`, `{$a?->b++}`,
+`{foreach $list as $a?->b}`, `index=$a?->b` and the like are a `CompileException`.
+A method call through `?->` is a method call: `disable_methods` (and `sandbox`) refuse
+`{$obj?->run()}` as they refuse `{$obj->run()}`, while `{$obj?->prop}` stays allowed.
+
 *Note*
 Be careful, pbFenom do not checks existence of the method before invoke.
 To avoid the problem class of the object have to define method `__call`, which throws an exception, etc.
@@ -72,6 +86,8 @@ Below is complex example:
 {$foo->bar.buz}
 {$foo->bar.buz[ $bar->getId("user") ]}
 {$foo->bar(5)->buz(5.5)}
+{$foo?->bar?->buz}
+{$foo?->bar(5)?->buz}
 ```
 
 ### System variable
@@ -88,7 +104,12 @@ Unnamed system variable starts with `$.` and allows access to global system vari
 * `$.server` — array `$_SERVER`.
 * `$.env` is `$_ENV`.
 * `$.tpl.name` returns current template name.
-* `$.tpl.schema` returns current schema of the template.
+* `$.tpl.basename` returns current template name without the scheme.
+* `$.tpl.scm` returns the scheme (provider name) of the template.
+* `$.tpl.options` returns the options of the template as an integer.
+* `$.tpl.depends` returns the templates the compiled template depends on, itself included, as `[scheme => [name => time]]`.
+* `$.tpl.time` returns the timestamp of the last change of the template.
+  `$.tpl` exposes these six properties only; any other name is a compile error.
 * `$.version` returns version of the pbFenom.
 * `$.const` paste constant.
 
@@ -281,7 +302,7 @@ Set array
 {var $foo = [1, [9, 8], 3]} can be nested
 {var $foo = [1, $two, $three * 3 + 9]}
 {var $foo = [$a, $d.c, $a + $f]}
-{var $foo = ['y' => 'yellow', $color|upper => $colors[ $color ]}
+{var $foo = ['y' => 'yellow', $color|upper => $colors[ $color ]]}
 {var $foo = [1, [$parent, $a->method()], 3]}
 ```
 
@@ -405,8 +426,8 @@ This is done by assigning values to the array, specifying the key after dot or i
 The key can also be omitted, resulting in an empty pair of brackets (`[]`).
 
 ```smarty
-{set $arr.key = value}
-{set $arr[] = value} {* append value to end of array *}
+{set $arr.key = "value"}
+{set $arr[] = "value"} {* append value to end of array *}
 ```
 
 If `$arr` doesn't exist yet, it will be created, so this is also an alternative way to create an array. 
@@ -546,6 +567,6 @@ Tags to allow any number of spaces
 |  ignore |    i | block | ignore pbFenom syntax |
 
 ```smarty
-{script:ignore} ... {/script}
-{foreach:ignore:strip ...} ... {/foreach}
+{if:ignore $show} ... {/if}
+{foreach:ignore:strip $list as $item} ... {/foreach}
 ```

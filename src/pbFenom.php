@@ -22,7 +22,7 @@ use pbFenom\Template;
  */
 class pbFenom
 {
-    const VERSION = '1.2.0';
+    const VERSION = '1.3.0';
     const REV = 0;
     /* Actions */
     const INLINE_COMPILER = 1;
@@ -79,7 +79,7 @@ class pbFenom
      * Bumped whenever the shape of a compiled template changes, so that stale
      * artifacts from an older pbFenom are not loaded. Part of getSignature().
      */
-    const CACHE_FORMAT = 3;
+    const CACHE_FORMAT = 4;
 
     /**
      * @var int maximum depth of {extends}/{include} nesting before compilation aborts.
@@ -87,6 +87,14 @@ class pbFenom
      * below every PHP limit, and never returns.
      */
     public static int $max_template_depth = 32;
+
+    /**
+     * @var int maximum size in bytes of the compiled code a template may hold while it is
+     * compiled: its body plus the bodies of the macros it defines; 0 disables the limit.
+     * A non-recursive {macro} is inlined at every call, so a few hundred bytes of nested
+     * macros used to grow to gigabytes and exhaust memory, under the sandbox too.
+     */
+    public static int $max_compiled_size = 2_097_152;
 
     const ACCESSOR_CUSTOM   = null;
     const ACCESSOR_VAR      = 'pbFenom\Accessor::parserVar';
@@ -98,9 +106,22 @@ class pbFenom
     public static string $charset = "UTF-8";
 
     /**
-     * @var int maximum length of compiled filename (use sha1 of name if bigger)
+     * @var int maximum length of the readable template-name part of a compiled filename
+     *          (a longer one is replaced by its sha1). The part is shortened further when
+     *          the whole name would not fit NAME_MAX, see getCompileName().
      */
     public static int $filename_length = 200;
+
+    /**
+     * Longest file name ext4, XFS, APFS, tmpfs and most other filesystems take.
+     */
+    private const NAME_MAX = 255;
+
+    /**
+     * Bytes added to compile ID + readable name: ".<32 hex>.php" from getCompileName()
+     * and ".<16 hex>.tmp" for the temporary file _compile() writes first.
+     */
+    private const COMPILE_NAME_SUFFIX = 58;
 
     /**
      * @var int[] of possible options, as associative array
@@ -260,7 +281,6 @@ class pbFenom
         "is_array"    => 1,
         "is_numeric"  => 1,
         "is_int"      => 1,
-        'constant'    => 1,
         "is_object"   => 1,
         "strtotime"   => 1,
         "gettype"     => 1,
@@ -307,7 +327,6 @@ class pbFenom
                 'case'    => 'pbFenom\Compiler::tagCase',
                 'default' => 'pbFenom\Compiler::tagDefault'
             ],
-            'float_tags' => ['break' => 1]
         ],
         'for'        => [ // {for ...} {break} {continue} {/for}
             'type'       => self::BLOCK_COMPILER,
@@ -452,9 +471,10 @@ class pbFenom
         'set'      => 'isset(%s)',
         '_empty'   => '!%s', // for none variable
         '_set'     => '(%s !== null)', // for none variable
-        'odd'      => '(%s & 1)',
-        'even'     => '!(%s %% 2)',
-        'third'    => '!(%s %% 3)'
+        // (int): `&` and `%` on a non-numeric string or an array are a TypeError in PHP 8
+        'odd'      => '((int)(%s) & 1)',
+        'even'     => '!((int)(%s) %% 2)',
+        'third'    => '!((int)(%s) %% 3)'
     ];
 
     protected array $_accessors = [
@@ -531,8 +551,8 @@ class pbFenom
     }
 
     /**
-     * Refuse a compile directory that is not writable or, unless allowSharedCompileDir()
-     * was called, is world-writable.
+     * Refuse a compile directory that is not a writable directory or, unless
+     * allowSharedCompileDir() was called, is world-writable.
      *
      * @throws LogicException
      */
@@ -540,6 +560,10 @@ class pbFenom
     {
         if (!is_writable($dir)) {
             throw new LogicException("Cache directory $dir is not writable");
+        }
+        // is_writable() is true for a writable regular file too
+        if (!is_dir($dir)) {
+            throw new LogicException("Cache directory $dir is not a directory");
         }
         // Compiled templates are PHP that gets include()d unconditionally, so the
         // compile dir is executable code. A world-writable one (the old '/tmp'
@@ -566,13 +590,30 @@ class pbFenom
     /**
      * Set compile prefix ID template
      *
-     * @param string $id prefix ID to store compiled templates
+     * @param string $id prefix ID to store compiled templates, at most 197 bytes
+     * @throws InvalidArgumentException if the ID leaves no room for the rest of the
+     *         compiled file name within NAME_MAX (255 bytes)
      * @return $this
      */
     public function setCompileId(string $id): static
     {
+        self::_checkCompileId($id);
         $this->_compile_id = $id;
         return $this;
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private static function _checkCompileId(string $id): void
+    {
+        $max = self::NAME_MAX - self::COMPILE_NAME_SUFFIX;
+        if (strlen($id) > $max) {
+            throw new InvalidArgumentException(
+                "Compile ID is too long (" . strlen($id) . " bytes, at most $max): "
+                . "compiled file names would exceed " . self::NAME_MAX . " bytes"
+            );
+        }
     }
 
     /**
@@ -582,6 +623,7 @@ class pbFenom
      */
     public function addPreFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->pre_filters[] = $cb;
         return $this;
     }
@@ -601,6 +643,7 @@ class pbFenom
      */
     public function addPostFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->post_filters[] = $cb;
         return $this;
     }
@@ -619,6 +662,7 @@ class pbFenom
      */
     public function addFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->filters[] = $cb;
         return $this;
     }
@@ -635,6 +679,7 @@ class pbFenom
      */
     public function addTagFilter(callable $cb): static
     {
+        $this->_resetSignature();
         $this->tag_filters[] = $cb;
         return $this;
     }
@@ -713,7 +758,7 @@ class pbFenom
         $this->_actions[$compiler] = array(
             'type'  => self::BLOCK_COMPILER,
             'open'  => $open_parser,
-            'close' => $close_parser ? : self::DEFAULT_CLOSE_COMPILER,
+            'close' => $close_parser,
             'tags'  => $tags,
         );
         return $this;
@@ -834,6 +879,60 @@ class pbFenom
         $this->_resetSignature();
         $this->_allowed_funcs = $this->_allowed_funcs + array_flip($funcs);
         return $this;
+    }
+
+    /**
+     * Replace the DENY_NATIVE_FUNCS whitelist with exactly these functions.
+     *
+     * @param string[] $funcs function names; keys are ignored
+     * @return static
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    public function setAllowedFunctions(array $funcs): static
+    {
+        self::_assertFunctionNames($funcs);
+        $this->_resetSignature();
+        $this->_allowed_funcs = array_fill_keys(array_values($funcs), 1);
+        return $this;
+    }
+
+    /**
+     * Take functions off the DENY_NATIVE_FUNCS whitelist. Names that are not on it are
+     * ignored.
+     *
+     * @param string[] $funcs function names
+     * @return static
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    public function removeAllowedFunctions(array $funcs): static
+    {
+        self::_assertFunctionNames($funcs);
+        $this->_resetSignature();
+        $this->_allowed_funcs = array_diff_key($this->_allowed_funcs, array_flip($funcs));
+        return $this;
+    }
+
+    /**
+     * The DENY_NATIVE_FUNCS whitelist, sorted
+     *
+     * @return string[]
+     */
+    public function getAllowedFunctions(): array
+    {
+        return self::_sortedSet(array_map('strval', array_keys($this->_allowed_funcs)));
+    }
+
+    /**
+     * @param array<mixed> $funcs
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    private static function _assertFunctionNames(array $funcs): void
+    {
+        foreach ($funcs as $func) {
+            if (!is_string($func)) {
+                throw new \InvalidArgumentException('Function names must be strings, ' . get_debug_type($func) . ' given');
+            }
+        }
     }
 
     /**
@@ -1095,6 +1194,18 @@ class pbFenom
     }
 
     /**
+     * Whether allowAccessors() whitelisted the accessor, i.e. it stays available under
+     * DENY_ACCESSOR. Case-sensitive, like the accessor names.
+     *
+     * @param string $name accessor name without the `$.` prefix
+     * @return bool
+     */
+    public function isAllowedAccessor(string $name): bool
+    {
+        return isset($this->_allowed_accessors[$name]);
+    }
+
+    /**
      * Get an accessor
      * @param string $name
      * @param string|null $key
@@ -1158,7 +1269,7 @@ class pbFenom
      * Execute template and write result into stdout
      *
      * @param string|array $template name of template.
-     * If it is array of names of templates they will be extended from left to right.
+     * An array of names is a chain: each template extends the next one, the last is the base.
      * @param array $vars array of data for template
      * @return array
      * @throws CompileException
@@ -1171,7 +1282,7 @@ class pbFenom
     /**
      *
      * @param array|string $template name of template.
-     * If it is array of names of templates they will be extended from left to right.
+     * An array of names is a chain: each template extends the next one, the last is the base.
      * @param array $vars array of data for template
      * @return mixed
      * @throws Exception
@@ -1184,7 +1295,7 @@ class pbFenom
     /**
      * Creates pipe-line of template's data to callback
      * @param array|string $template name of the template.
-     * If it is array of names of templates they will be extended from left to right.
+     * An array of names is a chain: each template extends the next one, the last is the base.
      * @param callable $callback template's data handler
      * @param array $vars
      * @param int $chunk amount of bytes of chunk
@@ -1239,9 +1350,10 @@ class pbFenom
                 }
             }
             unset($name);
-            $key = $options . "@" . implode(",", $template);
+            // joined with "," the chain ['a', 'b'] shared a slot with the template 'a,b'
+            $key = $options . "@a:" . serialize(array_values($template));
         } else {
-            $key = $options . "@" . $template;
+            $key = $options . "@s:" . $template;
         }
         if (isset($this->_storage[$key])) {
             /** @var pbFenom\Template $tpl */
@@ -1275,7 +1387,7 @@ class pbFenom
      */
     public function templateExists(string $template): bool
     {
-        $key = $this->_options . "@" . $template;
+        $key = $this->_options . "@s:" . $template; // as getTemplate() keys a name
         if (isset($this->_storage[$key])) { // already loaded
             return true;
         }
@@ -1304,10 +1416,11 @@ class pbFenom
             if ($provider = strstr($template, ':', true)) {
                 $scm = $provider;
             }
-        } elseif (is_array($template) && ($provider = strstr($template[0], ':', true))) {
+        } elseif ($provider = strstr($template[0], ':', true)) {
             $scm = $provider;
         }
         $compile_dir = $this->getCompileDir($scm);
+        self::_requireCompileDir($compile_dir);
         $file_name   = $this->getCompileName($template, $opts);
         $path        = $compile_dir . "/" . $file_name;
         $auto_reload = (bool)($this->_options & self::AUTO_RELOAD);
@@ -1367,7 +1480,9 @@ class pbFenom
     public function enterRender(string $name): void
     {
         if (++$this->_render_depth > self::$max_template_depth) {
-            $this->_render_depth = 0;
+            // undo only this level: the levels still open are left by their own
+            // leaveRender(), and code that catches the exception keeps counting right
+            $this->_render_depth--;
             throw new pbFenom\Error\TemplateException(
                 "Template nesting is too deep (" . self::$max_template_depth . ") at `$name`, "
                 . "probably a cyclic {include}"
@@ -1436,6 +1551,13 @@ class pbFenom
             'call_filters'       => self::_sortedSet($this->call_filters),
             // checked at compile time only, like _allowed_funcs
             '_allowed_accessors' => $this->getAllowedAccessors(),
+            // source filters rewrite the code; each is an ordered list, kept in order
+            // (ksort() of a list is a no-op). A closure filter counts as a marker, so
+            // instances that differ only in which closure they added still share.
+            'pre_filters'        => self::_signatureOf($this->pre_filters),
+            'filters'            => self::_signatureOf($this->filters),
+            'tag_filters'        => self::_signatureOf($this->tag_filters),
+            'post_filters'       => self::_signatureOf($this->post_filters),
         ];
     }
 
@@ -1472,11 +1594,15 @@ class pbFenom
     }
 
     /**
-     * Drop the memoised signature after a registry change.
+     * Drop the memoised signature after a registry change, and the in-memory cache with
+     * it: its keys do not carry the signature, so a template loaded before the change
+     * would keep being served. Only the instance's references go — a Render the caller
+     * holds, or one being rendered, keeps working with the code it was compiled with.
      */
     protected function _resetSignature(): void
     {
         $this->_signature = null;
+        $this->_storage = [];
     }
 
     /**
@@ -1489,23 +1615,44 @@ class pbFenom
     public function getCompileName(array|string $tpl, int $options = 0): string
     {
         $options = $this->_options | $options;
+        // the two forms are tagged and an array is serialized whole: joined with "." it
+        // gave ['a', 'b'] the digest of 'a.b', and ['a.b', 'c'] that of ['a', 'b.c']
         if (is_array($tpl)) {
-            $hash = implode(".", $tpl) . ":" . $options . ":" . $this->getSignature();
+            $hash = "arr:" . serialize(array_values($tpl)) . ":" . $options . ":" . $this->getSignature();
             foreach ($tpl as &$t) {
                 $t = urlencode(str_replace(":", "_", basename($t)));
             }
             $tpl = implode("~", $tpl);
         } else {
-            $hash = $tpl . ":" . $options . ":" . $this->getSignature();
+            $hash = "str:" . $tpl . ":" . $options . ":" . $this->getSignature();
             $tpl = urlencode(str_replace(":", "_", basename($tpl)));
         }
-        if (strlen($tpl) > self::$filename_length) { // was `$tpl > ...`: a string/int compare
-            $tpl = sha1($tpl);
+        // The temporary file is compile ID + this part + 58 bytes, and must fit NAME_MAX:
+        // a name that does not fit becomes its sha1, cut further only when a long compile
+        // ID leaves less than 40 bytes. The digest below keeps the names unique.
+        self::_checkCompileId($this->_compile_id);
+        $room = self::NAME_MAX - self::COMPILE_NAME_SUFFIX - strlen($this->_compile_id);
+        if (strlen($tpl) > min(self::$filename_length, $room)) { // was `$tpl > ...`: a string/int compare
+            $tpl = substr(sha1($tpl), 0, $room);
         }
         // crc32 is 32 bits, so two template names collide after ~65k tries and one
         // compiled template gets served for the other. The readable prefix is kept
         // for debuggability; uniqueness comes from the digest.
         return $this->_compile_id . $tpl . "." . substr(hash('sha256', $hash), 0, 32) . ".php";
+    }
+
+    /**
+     * Without setCompileDir() the directory is "", and an artifact would go to
+     * "/<name>" in the filesystem root. Only storing needs it: DISABLE_CACHE,
+     * compile($name, false) and compileCode() work without one.
+     *
+     * @throws LogicException
+     */
+    private static function _requireCompileDir(string $dir): void
+    {
+        if ($dir === '') {
+            throw new LogicException("Compile directory is not set");
+        }
     }
 
     /**
@@ -1538,7 +1685,7 @@ class pbFenom
             if ($provider = strstr($tpl, ':', true)) {
                 $scm = $provider;
             }
-        } elseif (is_array($tpl) && ($provider = strstr($tpl[0], ':', true))) {
+        } elseif ($provider = strstr($tpl[0], ':', true)) {
             $scm = $provider;
         }
         $compile_dir = $this->getCompileDir($scm);
@@ -1546,7 +1693,7 @@ class pbFenom
         if ($this->_compile_depth >= self::$max_template_depth) {
             throw new CompileException(
                 "Template nesting is too deep (" . self::$max_template_depth . "), probably a cyclic "
-                . "{insert} at " . var_export($tpl, true)
+                . "{insert} or {import} at " . var_export($tpl, true)
             );
         }
         $this->_compile_depth++;
@@ -1626,7 +1773,9 @@ class pbFenom
             }
         }
         if ($store) {
+            self::_requireCompileDir($compile_dir);
             $cache_name   = $this->getCompileName($tpl, $options);
+            // 8 random bytes: ".<16 hex>.tmp" is counted in COMPILE_NAME_SUFFIX
             $compile_path = $compile_dir . "/" . $cache_name . "." . bin2hex(random_bytes(8)) . ".tmp";
             if(!file_put_contents($compile_path, $template->getTemplateCode())) {
                 throw new CompileException("Can't to write to the file $compile_path. Directory " . $compile_dir . " is writable?");
@@ -1696,13 +1845,29 @@ class pbFenom
     /**
      * Compile code to template
      *
+     * $options are added to the instance's options for this template, as with
+     * getTemplate($name, $options), and every template it reaches through {include},
+     * {insert}, {extends}, {use}, {import} and {$.fetch()} is compiled with them too
+     * (a named one into an artifact of its own). The instance keeps none of them.
+     *
      * @param string $code
      * @param string $name
+     * @param int $options additional options and flags
      * @return pbFenom\Template
+     * @throws CompileException
      */
-    public function compileCode(string $code, string $name = 'Runtime compile'): Template
+    public function compileCode(string $code, string $name = 'Runtime compile', int $options = 0): Template
     {
-        return $this->getRawTemplate()->source($name, $code);
+        // the mechanism of compile(): getRawTemplate() and the templates compiled while
+        // this one is (inlined, or nested at compile time) read $_compile_options; what
+        // is looked up at render time gets them from Template::getExtraOptionsArg()
+        $outer = $this->_compile_options;
+        $this->_compile_options |= $options & ~$this->_options;
+        try {
+            return $this->getRawTemplate()->source($name, $code);
+        } finally {
+            $this->_compile_options = $outer;
+        }
     }
 
 

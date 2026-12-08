@@ -51,6 +51,7 @@ class Compiler
                     $inc = $tpl->getStorage()->getRawTemplate($tpl);
                     $inc->load($name, true);
                     $tpl->addDepend($inc);
+                    $tpl->checkBodySize(strlen($inc->getBody()));
                     $var = $tpl->tmpVar();
                     [$pre, $vars, $post] = self::includeScope($tpl, $p);
                     if ($vars !== '$var') {
@@ -129,7 +130,9 @@ class Compiler
         }
         $inc = $tpl->getStorage()->compile($name, false);
         $tpl->addDepend($inc);
-        return '?>' . $inc->getBody() . '<?php';
+        $body = $inc->getBody();
+        $tpl->checkBodySize(strlen($body));
+        return '?>' . $body . '<?php';
     }
 
 
@@ -244,12 +247,35 @@ class Compiler
                 $scope->tpl->pushVarAlias($m[1], $local);
             }
         }
+        // index=, first= and last= bind the template variable to the loop's counter by
+        // reference, $var["i"] = &$counter, so the same rules apply: a plain variable
+        // becomes an alias and a local, isolated from {include} & co. and unset after
+        // the loop. The binding replaces the $var slot, so when an enclosing scope
+        // aliases the same name the slot is handed back to it after the loop
+        // (foreachUnset()). The target is parsed with the aliases suspended: an
+        // aliased name would otherwise come back as the enclosing loop's local and
+        // the binding would rebind that local to this loop's counter.
+        $scope["rebound"] = array();
+        $scope["unbind"]  = array();
         while ($token = $tokens->key()) {
             $param = $tokens->get(T_STRING);
             $var_name = self::foreachProp($scope, $param);
             $tokens->getNext("=");
             $tokens->next();
-            $scope['before'][] = $scope->tpl->parseVariable($tokens)." = &". $var_name;
+            $aliases = $scope->tpl->suspendVarAliases();
+            $target  = $scope->tpl->parseVariable($tokens);
+            $scope->tpl->restoreVarAliases($aliases);
+            $scope['before'][] = $target . " = &" . $var_name;
+            if (preg_match('/^\$var\["(\w+)"\]$/', (string)$target, $m)) {
+                $scope["aliases"][]       = $m[1];
+                $scope["locals"][]        = $var_name;
+                $scope["rebound"][$m[1]]  = true;
+                $scope->tpl->pushVarAlias($m[1], $var_name);
+            } else {
+                // An array element ($meta.idx) cannot be aliased; only drop the
+                // counter's reference once the loop is over.
+                $scope["unbind"][] = $var_name;
+            }
         }
 
         return '';
@@ -287,7 +313,33 @@ class Compiler
         $tokens->get("=");
         $tokens->next();
         $val = $scope->tpl->parseExpr($tokens);
-        $p   = $scope->tpl->parseParams($tokens, $p);
+        // Template::parseParams() inline: first=, last= and index= are assigned to, so
+        // they are parsed as variables, never as expressions (`first=1` used to compile
+        // to `1 = true;`, a ParseError cached with the template)
+        while ($tokens->valid()) {
+            if ($tokens->is(Tokenizer::MACRO_STRING)) {
+                $key = $tokens->getAndNext();
+                if (!array_key_exists($key, $p)) {
+                    throw new InvalidUsageException("Unknown parameter '$key'");
+                }
+                if (!$tokens->is("=")) {
+                    throw new InvalidUsageException("Invalid value for parameter '$key'");
+                }
+                $tokens->next();
+                if ($key === "index" || $key === "first" || $key === "last") {
+                    if (!$tokens->is(T_VARIABLE)) {
+                        throw new InvalidUsageException("Parameter '$key' of {for} must be a variable");
+                    }
+                    $p[$key] = $scope->tpl->parseVariable($tokens);
+                } else {
+                    $p[$key] = $scope->tpl->parseExpr($tokens);
+                }
+            } elseif ($tokens->is(Tokenizer::MACRO_SCALAR, '"', T_VARIABLE, "[", '(')) {
+                $scope->tpl->parseExpr($tokens); // positional values were always ignored
+            } else {
+                break;
+            }
+        }
         if ($p["to"] === false) {
             throw new InvalidUsageException("Tag {for} requires the 'to' parameter");
         }
@@ -309,7 +361,7 @@ class Compiler
         } else {
             $condition = "({$p['step']} > 0 && $var <= {$p['to']} || {$p['step']} < 0 && $var >= {$p['to']})";
             if ($p["last"]) {
-                $c = "({$p['step']} > 0 && ($var + {$p['step']}) <= {$p['to']} || {$p['step']} < 0 && ($var + {$p['step']}) >= {$p['to']})";
+                $c = "({$p['step']} > 0 && ($var + {$p['step']}) > {$p['to']} || {$p['step']} < 0 && ($var + {$p['step']}) < {$p['to']})";
             }
         }
 
@@ -457,10 +509,22 @@ class Compiler
     /**
      * Drop the loop's local references once the loop is over. $var keeps the last
      * value, and an element referenced from nowhere else is copied as a plain value.
+     * Called after the loop's aliases are popped: a $var slot that index=/first=/last=
+     * took over from an enclosing scope's alias is bound back to that alias's local.
      */
     private static function foreachUnset(Tag $scope): string
     {
-        return $scope["locals"] ? 'unset(' . implode(', ', $scope["locals"]) . '); ' : '';
+        $locals = array_merge((array)$scope["locals"], (array)$scope["unbind"]);
+        $code   = $locals ? 'unset(' . implode(', ', $locals) . '); ' : '';
+        if ($scope["rebound"]) {
+            $outer = $scope->tpl->getVarLocals();
+            foreach (array_keys((array)$scope["rebound"]) as $name) {
+                if (isset($outer[$name])) {
+                    $code .= '$var[' . var_export((string)$name, true) . '] = &' . $outer[$name] . '; ';
+                }
+            }
+        }
+        return $code;
     }
 
     /**
@@ -853,13 +917,27 @@ class Compiler
         $args = array();
         $params = $tag->tpl->parseParams($tokens);
         foreach ($ref->getParameters() as $param) {
+            if ($param->isVariadic()) {
+                // always the last parameter and has no default (getDefaultValue() throws):
+                // the value passed by its name, then every remaining positional argument
+                if (isset($params[$param->getName()])) {
+                    $args[] = $params[$param->getName()];
+                }
+                for ($i = $param->getPosition(); isset($params[$i]); $i++) {
+                    $args[] = $params[$i];
+                }
+                break;
+            }
             if (isset($params[$param->getName()])) {
                 $args[] = $params[$param->getName()];
             } elseif (isset($params[$param->getPosition()])) {
                 $args[] = $params[$param->getPosition()];
             } elseif ($param->isOptional()) {
                 $args[] = var_export($param->getDefaultValue(), true);
-            } elseif (!$param->allowsNull()) {
+            } elseif ($param->allowsNull()) {
+                // skipping it slid the next argument into its place
+                $args[] = 'null';
+            } else {
                 throw new InvalidUsageException(
                     "Function {$tag->name} requires the '{$param->getName()}' argument"
                 );
@@ -1040,14 +1118,17 @@ class Compiler
 
     /**
      * Runtime cycle callback
-     * @param array $vals
+     * @param mixed $vals the values; an associative array is cycled through its values
      * @param int $index
-     * @return mixed null (empty output) for an empty list
+     * @return mixed null (empty output) for an empty list or a non-array
      */
-    public static function cycle(array $vals, int $index): mixed
+    public static function cycle(mixed $vals, int $index): mixed
     {
-        if (!$vals) {
+        if (!is_array($vals) || !$vals) {
             return null; // `% count([])` is a DivisionByZeroError
+        }
+        if (!array_is_list($vals)) {
+            $vals = array_values($vals);
         }
         $count = count($vals);
         // PHP's % keeps the sign of the dividend: -1 % 3 is -1, an undefined key.
@@ -1103,24 +1184,86 @@ class Compiler
         } else {
             $alias = "";
         }
-        $donor = $tpl->getStorage()->getRawTemplate()->load($name, true);
-        if ($donor->macros) {
-            foreach ($donor->macros as $name => $macro) {
-                if ($p = strpos($name, ".")) {
-                    $name = substr($name, $p);
-                }
-                if ($import && !isset($import[$name])) {
-                    continue;
-                }
-                if ($alias) {
-                    $name = $alias . '.' . $name;
-                }
-                $tpl->macros[$name] = $macro;
+        // through compile(), not getRawTemplate()->load(): its nesting counter turns a
+        // cyclic or self {import} into a CompileException instead of a stack overflow
+        $donor = $tpl->getStorage()->compile($name, false);
+        $imported = array();
+        $renamed  = array();
+        foreach ($donor->macros as $orig_name => $macro) {
+            $name = (string)$orig_name;
+            if ($p = strpos($name, ".")) {
+                // the donor's own namespace (`a.hi` from its {import ... as a}) is dropped
+                $name = substr($name, $p + 1);
             }
-            $tpl->addDepend($donor);
+            if ($import && !isset($import[$name])) {
+                continue;
+            }
+            if ($alias) {
+                $name = $alias . '.' . $name;
+            }
+            $imported[$name] = $macro;
+            if ($name !== (string)$orig_name) {
+                $renamed[(string)$orig_name] = $name;
+            }
         }
+        foreach ($imported as $name => $macro) {
+            if ($renamed) {
+                // a recursive macro is invoked by name at run time: the calls compiled
+                // into the donor's bodies must follow the rename
+                $macro["body"] = self::renameMacroCalls($macro["body"], $renamed);
+            }
+            $tpl->macros[$name] = $macro;
+        }
+        // even without macros: under auto_reload, a macro added to the donor later
+        // must invalidate this template
+        $tpl->addDepend($donor);
         return '';
 
+    }
+
+    /**
+     * Rewrite the compiled recursive macro calls `$tpl->callMacro('old', ` of a macro
+     * body to the new names. Only PHP code is touched (template text that merely looks
+     * like a call stays as is) and only a string literal equal to var_export() of an old
+     * name, so `cnt` never matches `cnt2`.
+     *
+     * @param string $body compiled macro body, starts and ends outside of PHP tags
+     * @param array<string, string> $renamed old name => new name
+     */
+    private static function renameMacroCalls(string $body, array $renamed): string
+    {
+        $literals = array();
+        foreach ($renamed as $old => $new) {
+            $literals[var_export((string)$old, true)] = var_export($new, true);
+        }
+        $found = false;
+        foreach ($literals as $old => $new) {
+            if (str_contains($body, '$tpl->callMacro(' . $old . ', ')) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            return $body;
+        }
+        $tokens = \PhpToken::tokenize($body);
+        $count  = count($tokens);
+        for ($i = 4; $i < $count; $i++) {
+            if ($tokens[$i]->id === T_CONSTANT_ENCAPSED_STRING
+                && isset($literals[$tokens[$i]->text])
+                && $tokens[$i - 1]->text === '('
+                && $tokens[$i - 2]->id === T_STRING && $tokens[$i - 2]->text === 'callMacro'
+                && $tokens[$i - 3]->id === T_OBJECT_OPERATOR
+                && $tokens[$i - 4]->id === T_VARIABLE && $tokens[$i - 4]->text === '$tpl'
+            ) {
+                $tokens[$i]->text = $literals[$tokens[$i]->text];
+            }
+        }
+        $result = '';
+        foreach ($tokens as $token) {
+            $result .= $token->text;
+        }
+        return $result;
     }
 
     /**
@@ -1151,7 +1294,11 @@ class Compiler
                 $args[] = $param;
                 if ($tokens->is('=')) {
                     $tokens->next();
-                    if ($tokens->is(T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER) || $tokens->isSpecialVal()) {
+                    if ($tokens->is('-', '+') && $tokens->isNext(T_LNUMBER, T_DNUMBER)) {
+                        // a signed number: {macro m($x = -1, $y = -2.5)}
+                        $sign             = $tokens->getAndNext();
+                        $defaults[$param] = $sign . $tokens->getAndNext();
+                    } elseif ($tokens->is(T_CONSTANT_ENCAPSED_STRING, T_LNUMBER, T_DNUMBER) || $tokens->isSpecialVal()) {
                         $defaults[$param] = $tokens->getAndNext();
                     } else {
                         throw new InvalidUsageException("Macro parameters may have only scalar defaults");
@@ -1185,6 +1332,9 @@ class Compiler
             $scope["macro"]["recursive"] = true;
         }
         $scope["macro"]["body"]             = $scope->cutContent();
+        // the body leaves the template's body but stays in memory, inlined at every call:
+        // keep it in the size count, or copies of one big macro would add up unchecked
+        $scope->tpl->trackBodySize(strlen($scope["macro"]["body"]));
         $scope->tpl->macros[$scope["name"]] = $scope["macro"];
     }
 

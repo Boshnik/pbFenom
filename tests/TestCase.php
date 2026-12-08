@@ -60,9 +60,15 @@ class TestCase extends \PHPUnit\Framework\TestCase
     public function setUp(): void
     {
         if (!file_exists($this->getCompilePath())) {
-            mkdir($this->getCompilePath(), 0777, true);
+            mkdir($this->getCompilePath(), 0700, true);
         } else {
             FS::clean($this->getCompilePath());
+        }
+        // A checkout made under umask 0000 leaves the tracked compile dir world-writable,
+        // which pbFenom refuses as a compile dir
+        if (fileperms($this->getCompilePath()) & 0002) {
+            chmod($this->getCompilePath(), 0700);
+            clearstatcache(); // fileperms() would still see the old mode
         }
 
         $this->fenom = CustomFenom::factory(FENOM_RESOURCES . '/' . $this->template_path, $this->getCompilePath());
@@ -104,7 +110,7 @@ class TestCase extends \PHPUnit\Framework\TestCase
     public static function setUpBeforeClass(): void
     {
         if (!file_exists(FENOM_RESOURCES . '/template')) {
-            mkdir(FENOM_RESOURCES . '/template', 0777, true);
+            mkdir(FENOM_RESOURCES . '/template', 0700, true);
         } else {
             FS::clean(FENOM_RESOURCES . '/template/');
         }
@@ -114,7 +120,7 @@ class TestCase extends \PHPUnit\Framework\TestCase
     {
         $dir = dirname($name);
         if ($dir != "." && !is_dir(FENOM_RESOURCES . '/template/' . $dir)) {
-            mkdir(FENOM_RESOURCES . '/template/' . $dir, 0777, true);
+            mkdir(FENOM_RESOURCES . '/template/' . $dir, 0700, true);
         }
         file_put_contents(FENOM_RESOURCES . '/template/' . $name, $code);
         return filemtime(FENOM_RESOURCES . '/template/' . $name);

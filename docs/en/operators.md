@@ -148,14 +148,20 @@ the step to the end of the range and failed with a `TypeError`.
 {$a ? 5 : 10} {* outputs 10 *}
 ```
 
+Arithmetic, comparison, bitwise operators, `&&` and `||` rank above a ternary operator, as in
+PHP, so the ternary tests everything back to the last `and`, `or`, `xor` or assignment:
+`{$a + 1 >= $b * 2 ? "yes" : "no"}` tests `$a + 1 >= $b * 2`, and `{$a && $b == 1 ? "y" : "n"}`
+tests `$a && $b == 1`. A check operator without branches (`$a?`, `$a!`, see below) tests only
+its own operand: `{if $a && $b!}` means `$a && isset($b)`.
+
 ### Check operators
 
 * `$a?` - returns `TRUE` if `$a` is not empty
 * `$a!` - returns `TRUE` if `$a` is set
 
 ```smarty
-{if $a?} {* instead of {if !empty($a)} *}
-{if $a!} {* instead of {if isset($a)} *}
+{if $a?}...{/if} {* instead of {if !empty($a)}...{/if} *}
+{if $a!}...{/if} {* instead of {if isset($a)}...{/if} *}
 {$a?:"some text"} {* instead of {if empty($a) ? "some text" : $a} *}
 {$a!:"some text"} {* instead of {if isset($a) ? $a : "some text"} *}
 ```
@@ -198,18 +204,36 @@ A ternary operator after `??` tests the whole `??` expression, as in PHP:
 Only the operand itself is checked quietly. A dynamic key is read as usual, so in
 `{$list[$key] ?? "none"}` a missing `$key` still raises a notice.
 
+### Nullsafe operator
+
+* `$a?->b` - the property `b` of `$a`, or `null` if `$a` is `null`
+* `$a?->b()` - calls the method `b()` of `$a`, or gives `null` if `$a` is `null`
+
+As in PHP, a `null` on the left skips the rest of the chain, method arguments included.
+It pairs with `??` for a default:
+
+```smarty
+{$user?->profile?->name ?? "guest"}  {* "guest" if $user, its profile or the name is null *}
+{$page?->getParent()?->title}
+```
+
+A nullsafe path is read-only: an assignment (`=`, `+=`, `??=`, `~=`, `[]=`), `++`/`--`,
+`{set}`, `{unset}` or a loop variable through `?->` is a `CompileException`. A call through
+`?->` is refused by `disable_methods`, like one through `->`; see [syntax](./syntax.md#variable).
+
 ### Test operator
 
 Tests can be negated by using the `is not` operator.
 
 * `$a is $b` - $a identical $b
 * `$a is integer` - test variable type. Type may be int/integer, bool/boolean, float/double/decimal, array, object, scalar, string, callback/callable, number/numeric.
-* `$a is iterable` - test variable for iteration.
+* `$a is iterable` - test variable for iteration: an array or any `Traversable` (`ArrayObject`, `IteratorAggregate`, a generator), what `{foreach}` walks.
 * `$a is template` - variable `$a` contain existing template name.
 * `$a is empty` - checks if a variable is empty.
 * `$a is set` - checks if a variable is set.
 * `$a is even` - variable `$a` is even.
 * `$a is odd` - variable `$a` is odd.
+  Both cast the value to an integer first, so `"abc"`, `""` and `null` are even.
 * `$a is MyClass` or `$a is \MyClass` - variable `$a` instance of `MyClass` class
 
 ### Containment operator
@@ -217,12 +241,14 @@ Tests can be negated by using the `is not` operator.
 Tests can be negated by using the `not in` operator.
 
 * `$a in $b` - variable `$a` contains in `$b`, $b may be string, plain or assoc array.
+  In an array `$a` is looked for among the values and, if it is an int or a string, among the keys:
+  `1 in $b` is true for `$b = ['a', 'b']`, while `1.5 in $b` and `true in $b` are not.
 * `$a in list $b` - variable `$a` contains in array `$b` as value
 * `$a in keys $b` - array `$b` contain key `$a`
 * `$a in string $b` - variable `$a` contains in string `$b` as substring
 
 ```smarty
-{'df' in 'abcdefg'}
+{'cd' in 'abcdefg'}
 {5 in [1, 5, 25, 125]}
 {99 in keys [1, 5, 25, 99 => 125]}
 ```
