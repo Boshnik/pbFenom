@@ -18,7 +18,7 @@ class CommentTest extends TestCase
 
     public function testError()
     {
-        $this->execError('{* ', 'pbFenom\Error\CompileException', "Unclosed comment block in line");
+        $this->execError('{* ', 'pbFenom\Error\CompileException', "Unclosed comment block in inline.tpl line 1");
     }
 
     /**

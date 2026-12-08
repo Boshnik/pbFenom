@@ -1597,6 +1597,13 @@ class pbFenom
                 $result['failed'][$name] = $e->getMessage() !== '' ? $e->getMessage() : get_class($e);
             }
         }
+        if ($store && $result['compiled']) {
+            // Renders this instance already holds in memory were loaded from the artifacts
+            // just replaced; without AUTO_RELOAD nothing would ever look at the disk again.
+            // An {include}/{extends} inlines other templates, and getTemplate() keys carry
+            // per-call options, so drop them all: each reloads from its artifact once.
+            $this->flush();
+        }
         return $result;
     }
 

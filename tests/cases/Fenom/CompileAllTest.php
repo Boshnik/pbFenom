@@ -199,6 +199,28 @@ class CompileAllTest extends TestCase
         $this->assertSame(['sub/b.tpl'], $result['compiled']);
     }
 
+    /**
+     * Without AUTO_RELOAD an instance keeps the Render it loaded in memory. Warming with
+     * that same instance used to rewrite the artifact and keep serving the old Render
+     * until flush().
+     */
+    public function testSameInstanceServesTheWarmedVersion()
+    {
+        file_put_contents($this->sandbox . '/tpl/broken.tpl', 'fixed');
+        $fenom = $this->fenom();
+        $this->assertSame('A=1', $fenom->fetch('a.tpl', ['v' => 1]));
+
+        file_put_contents($this->sandbox . '/tpl/a.tpl', 'A2={$v}');
+        $this->assertSame('A=1', $fenom->fetch('a.tpl', ['v' => 1]), 'no AUTO_RELOAD: still the loaded version');
+
+        $result = $fenom->compileAll();
+        $this->assertSame([], $result['failed']);
+        $this->compiled = [];
+        $this->assertSame('A2=1', $fenom->fetch('a.tpl', ['v' => 1]));
+        $this->assertSame('B=X', $fenom->fetch('sub/b.tpl', ['v' => 'x']));
+        $this->assertSame([], $this->compiled, 'the warmed artifacts are loaded, not compiled again');
+    }
+
     public function testDisableCacheChecksWithoutWriting()
     {
         $fenom  = $this->fenom(\pbFenom::DISABLE_CACHE);

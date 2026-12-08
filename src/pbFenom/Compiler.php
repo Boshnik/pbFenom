@@ -12,6 +12,8 @@ namespace pbFenom;
 
 use pbFenom\Error\CompileException;
 use pbFenom\Error\InvalidUsageException;
+use pbFenom\Error\ProviderNotFoundException;
+use pbFenom\Error\SecurityException;
 use pbFenom\Error\UnexpectedTokenException;
 
 /**
@@ -626,7 +628,12 @@ class Compiler
         }
         $cname = $tpl->parsePlainArg($tokens, $name);
         if ($name) {
-            $tpl->extends = $name;
+            // the parent is only loaded after the whole template is parsed (extendBody()),
+            // where an unknown scheme had neither template name nor line; resolve the
+            // provider here so parseTag() reports it at this tag, as for {include}/{use}
+            $tpl->getStorage()->getProvider(strstr($name, ':', true) ?: null);
+            $tpl->extends      = $name;
+            $tpl->extends_line = $tpl->getLine();
         } else {
             $tpl->dynamic_extends = $cname;
         }
@@ -665,7 +672,21 @@ class Compiler
         } else {
             $child = $tpl;
             while ($child && $child->extends) {
-                $parent = $tpl->extend($child->extends);
+                try {
+                    $parent = $tpl->extend($child->extends);
+                } catch (CompileException $e) {
+                    // the parent's own compile errors already name the parent
+                    throw $e;
+                } catch (\Throwable $e) {
+                    // the parent is loaded only now, after the whole template is parsed:
+                    // report a missing parent (or any other provider failure) at the
+                    // {extends} tag, as parseTag() does for {include}
+                    $message = $e->getMessage() . " in {$child->getName()} line {$child->extends_line}";
+                    if ($e instanceof \LogicException && !$e instanceof ProviderNotFoundException) {
+                        throw new SecurityException($message, 0, E_ERROR, $child->getName(), $child->extends_line, $e);
+                    }
+                    throw new CompileException($message, 0, E_ERROR, $child->getName(), $child->extends_line, $e);
+                }
                 $child  = $parent->extends ? $parent : false;
             }
             $tpl->extends = null;
