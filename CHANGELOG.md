@@ -37,6 +37,19 @@ Security
   compile leaves beside them. It used to delete everything in the directory recursively,
   other applications' files and subdirectories included. `Provider::clean()` and
   `Provider::rm()` are unchanged.
+- The cache signature now covers everything that reaches the artifact or decides whether
+  a template compiles. It used to take only the names of tags and accessors, so two
+  instances sharing a compile directory served each other's artifacts when they differed
+  in the PHP code of an `addAccessorSmart()` accessor (both printed the first one's
+  value), in a string callback of `addFunction()`, or in the `addAllowedFunctions()`
+  whitelist and `addCallFilter()` patterns — an instance with `disable_native_funcs` ran
+  `{strrev("abc")}` compiled by a neighbour that allows `strrev`. The signature now also
+  includes each tag's type and string callbacks, each accessor's callback or code and
+  parser, the sorted whitelist, the disabled functions, the call filters and whether the
+  charset matches `default_charset`. Registration order no longer matters.
+  `addAccessorSmart()`, `addAccessorCallback()`, `addAllowedFunctions()` and
+  `addCallFilter()` now reset the memoised signature, and a change of `pbFenom::$charset`
+  or `default_charset` after it was computed is noticed.
 - `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
 
 ## pbFenom 1.1.0

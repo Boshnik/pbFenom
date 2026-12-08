@@ -176,6 +176,12 @@ class pbFenom
     private ?string $_signature = null;
 
     /**
+     * @var string pbFenom::$charset and default_charset the memoised signature was computed
+     * for: both are global and can change after memoisation
+     */
+    private string $_signature_charset = '';
+
+    /**
      * @var int nesting level of the current render. A cyclic {include} otherwise
      * recurses until PHP exhausts the call stack, which is a *fatal* error:
      * uncatchable, no context, blank 500. Kept as a plain counter rather than a
@@ -810,6 +816,7 @@ class pbFenom
      */
     public function addAllowedFunctions(array $funcs): static
     {
+        $this->_resetSignature();
         $this->_allowed_funcs = $this->_allowed_funcs + array_flip($funcs);
         return $this;
     }
@@ -999,6 +1006,7 @@ class pbFenom
      */
     public function addAccessorSmart(string $name, mixed $accessor, string $parser = self::ACCESSOR_VAR): static
     {
+        $this->_resetSignature();
         $this->_accessors[$name] = array(
             "accessor" => $accessor,
             "parser" => $parser,
@@ -1014,6 +1022,7 @@ class pbFenom
      */
     public function addAccessorCallback(string $name, callable $callback): static
     {
+        $this->_resetSignature();
         $this->_accessors[$name] = array(
             "callback" => $callback
         );
@@ -1059,6 +1068,7 @@ class pbFenom
      */
     public function addCallFilter(string $pattern): static
     {
+        $this->_resetSignature();
         $this->call_filters[] = $pattern;
         return $this;
     }
@@ -1282,28 +1292,83 @@ class pbFenom
      * The compile cache used to be keyed on name + option mask only, so two Fenom
      * instances sharing a compile directory but configured with different modifiers,
      * tags, accessors or charset silently served each other's compiled templates.
-     * Only string callables are included: closures compile to a runtime
-     * call_user_func() and therefore do not end up baked into the artifact
-     * (and could not be hashed stably across processes anyway).
+     * Memoised: it is read for every compiled name. Registry setters reset it; the
+     * charset and default_charset are global, so a change to either is checked here.
      *
      * @return string
      */
     public function getSignature(): string
     {
-        if ($this->_signature === null) {
-            $parts = ['charset' => self::$charset, 'format' => self::CACHE_FORMAT];
-            foreach (['_modifiers' => $this->_modifiers, '_tests' => $this->_tests] as $key => $set) {
-                $parts[$key] = array_map(
-                    fn($cb) => is_string($cb) ? $cb : '~closure~',
-                    $set
-                );
-            }
-            $parts['_actions']   = array_keys($this->_actions);
-            $parts['_accessors'] = array_keys($this->_accessors);
+        $charset = self::$charset . '|' . ini_get('default_charset');
+        if ($this->_signature === null || $this->_signature_charset !== $charset) {
+            $parts = $this->_signatureParts();
             ksort($parts);
             $this->_signature = substr(hash('sha256', serialize($parts)), 0, 12);
+            $this->_signature_charset = $charset;
         }
         return $this->_signature;
+    }
+
+    /**
+     * What getSignature() hashes: everything that is pasted into an artifact or decides
+     * at compile time whether a template compiles at all. Every entry must be stable
+     * between processes and independent of registration order. A subclass, or a new
+     * registry, adds its entries here and calls _resetSignature() from its setters.
+     *
+     * @return array<string, mixed>
+     */
+    protected function _signatureParts(): array
+    {
+        return [
+            'format'             => self::CACHE_FORMAT,
+            // Template::out() leaves the charset out of htmlspecialchars() when it
+            // matches default_charset
+            'charset'            => self::$charset,
+            'charset_is_default' => strcasecmp(self::$charset, (string)ini_get('default_charset')) === 0,
+            '_modifiers'         => self::_signatureOf($this->_modifiers),
+            '_tests'             => self::_signatureOf($this->_tests),
+            // type, string callbacks pasted as direct calls, nested and float tags
+            '_actions'           => self::_signatureOf($this->_actions),
+            // string callbacks, and the code + parser pair of a smart accessor
+            '_accessors'         => self::_signatureOf($this->_accessors),
+            // checked at compile time only, so a call compiled where it is allowed would
+            // otherwise run where it is not
+            '_allowed_funcs'     => self::_sortedSet(array_map('strval', array_keys($this->_allowed_funcs))),
+            '_disabled_funcs'    => self::_sortedSet($this->_getDisabledFuncs()),
+            'call_filters'       => self::_sortedSet($this->call_filters),
+        ];
+    }
+
+    /**
+     * A registry entry as the signature sees it: keys sorted, strings and scalars as
+     * they are, objects by class. Closures become a marker: they compile to a runtime
+     * call_user_func() and never reach the artifact, and could not be hashed stably
+     * across processes anyway.
+     */
+    private static function _signatureOf(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            ksort($value);
+            return array_map(self::_signatureOf(...), $value);
+        }
+        if ($value instanceof \Closure) {
+            return '~closure~';
+        }
+        if (is_object($value)) {
+            return get_class($value);
+        }
+        return $value;
+    }
+
+    /**
+     * @param string[] $set
+     * @return string[]
+     */
+    private static function _sortedSet(array $set): array
+    {
+        $set = array_values(array_unique($set));
+        sort($set, SORT_STRING);
+        return $set;
     }
 
     /**

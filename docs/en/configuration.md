@@ -36,7 +36,8 @@ $fenom->setCompileId('admin_');
 ```
 
 You rarely need it — the cache key already includes a fingerprint of the registered
-modifiers, tags, accessors, tests and the charset (see `getSignature()` below).
+modifiers, tags, accessors, tests, function whitelist, call filters and the charset (see
+`getSignature()` below).
 
 ### Template settings
 
@@ -160,12 +161,21 @@ $fenom->addProvider('db', new MyDbProvider($pdo), $other_compile_dir);
 $fenom->getSignature(); // e.g. "91447a6622bb"
 ```
 
-A digest of everything that can change generated code: the registered modifiers, tags,
-accessors and tests, the charset, and the cache format version. It is folded into every
-compiled filename, so two differently configured instances can safely share one compile
-directory. Closure callables are excluded on purpose — they compile to a runtime
+A digest of everything that can change generated code or decide whether a template
+compiles: the registered modifiers and tests; each tag's type, string callbacks and nested
+tags; each accessor's string callback, or the PHP code and parser of an
+`addAccessorSmart()` accessor; the `addAllowedFunctions()` whitelist and the disabled
+functions; the `addCallFilter()` patterns; the charset and whether it matches
+`default_charset`; and the cache format version. It is folded into every compiled
+filename, so two differently configured instances can safely share one compile directory,
+while identically configured ones share artifacts whatever order they registered things
+in. Closure callables are replaced by a marker on purpose — they compile to a runtime
 `call_user_func()` and never reach the artifact, so including them would only
-destabilise the key between processes.
+destabilise the key between processes. Other objects count by class.
+
+The value is memoised. Every registering method resets it, and a change of
+`pbFenom::$charset` or `default_charset` is picked up on the next call. Tags and
+modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not part of it.
 
 ### Callbacks and filters
 
