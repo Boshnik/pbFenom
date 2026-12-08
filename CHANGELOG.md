@@ -1,6 +1,6 @@
 Changelog
 =========
-## pbFenom 1.2.0 (unreleased)
+## pbFenom 1.2.0 (2026-12-08)
 
 Security
 
