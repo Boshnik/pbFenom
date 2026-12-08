@@ -1074,6 +1074,11 @@ class Template extends Render
                 if (!isset($code)) {
                     $code = $this->parseReadVariable($tokens, null, $nullsafe);
                 }
+                // a writable accessor (ACCESSOR_VAR, ACCESSOR_PROPERTY) comes here with $is_var
+                // set. Only the plain path is a variable: isset() of a call, of ++/--, of the
+                // FORCE_VERIFY wrapper or after a unary operator ({-$a is set}) is a fatal
+                // error of PHP when it loads the compiled template
+                $is_var = false;
                 if ($this->isMethodCallNext($tokens)) {
                     if ($this->_options & pbFenom::DENY_METHODS) {
                         throw new \LogicException("Forbidden to call methods");
@@ -1100,7 +1105,7 @@ class Template extends Render
                         $nullsafe = $unary === '';
                         $code     = $unary . $code;
                     } else {
-                        $is_var = true;
+                        $is_var = $unary === '';
                         $code   = $unary . $code;
                     }
                 }

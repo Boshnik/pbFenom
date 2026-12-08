@@ -244,6 +244,21 @@ Fixed
   ("parseTerm(): Argument #2 ($is_var) must be of type ?bool, string given"): the range end
   was parsed into a variable that the `++`/`--` branch had just set to a string. It compiles
   now, as it did without `force_verify`.
+- A check of a variable after a unary operator, `{-$a!}`, `{!$a is set}`, `{~$a is not set}`,
+  `{-$a !: "d"}`, `{if -$a.b is set}` or `{!$o->p ! "y" : "n"}`, compiled to `isset(-$a)`:
+  PHP refused the compiled template with an uncatchable fatal error ("Cannot use isset() on
+  the result of an expression") every time it loaded it. So did a check of a writable
+  accessor (`addAccessorSmart()` with `ACCESSOR_VAR` or `ACCESSOR_PROPERTY`) under
+  `force_verify` (`{$.acc.x!}`), or followed by `++`/`--` or a method call. Only a plain
+  variable is checked with `isset()`/`empty()` now; anything else is an expression whose value
+  is checked (`-$a !== null`, `!-$a`, `-$a ?: …`), as under `force_verify` already.
+  **Output change:** `{-$a?}` and `{~$a?}` print the value of the expression, like
+  `{$a + 1?}`, instead of `1` (in a condition nothing changes); `{$.acc.x++ ?: "d"}` and
+  `{foreach $.acc.list->items() as …}` evaluate the expression once instead of two to four
+  times. **Breaking** for an assignment to a variable after a unary operator: `{-$a = 5}`
+  (PHP's `-($a = 5)`), `{!$a += 1}` are a `CompileException` ("Unexpected token '='"), as
+  they were under `force_verify`; write `{-($a = 5)}`. `{for -$i = 1 to=3}` compiled to an
+  endless loop and is a `CompileException` too.
 
 Changed
 

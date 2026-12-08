@@ -179,6 +179,8 @@ accessors, the BSD-3-Clause license.
 * a `Tokenizer` subclass overriding `is()`, `get()` and the like needs their new variadic
   signatures, a `Template` subclass overriding `parseTerm()` its fourth parameter, and a
   custom tag that reads a variable through `?->` must use `parseReadVariable()`;
+* a variable after a unary operator cannot be assigned to: `{-$a = 5}` is a
+  `CompileException`, write `{-($a = 5)}`;
 * some templates print something else, because the old output was a bug: a ternary after
   arithmetic, a comparison, `&&` or `||` tests the whole condition; `in` no longer finds a
   float or a bool among the keys; `is odd`/`is even` cast to an integer; `is iterable` is
@@ -186,6 +188,7 @@ accessors, the BSD-3-Clause license.
   `|date_format` prints `%%` as `%`; comments inside `{ignore}` are printed; a nested
   template no longer changes `{foreach}` `index=`/`first=`/`last=`; a smart function's
   skipped nullable parameter gets `null`; text filters no longer receive empty strings;
+  `{-$a?}` prints the value of `-$a`, like `{$a + 1?}`;
 * the cache format is 4: everything is recompiled once, `clearAllCompiles()` removes the
   old files.
 
