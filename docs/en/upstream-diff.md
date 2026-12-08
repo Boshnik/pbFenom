@@ -2,7 +2,7 @@ Differences from upstream
 =========================
 
 pbFenom is a fork of [fenom/fenom](https://github.com/fenom-template/fenom) **3.1.0**.
-Template syntax is unchanged apart from the added `??` and `??=` operators; what differs is
+Template syntax is unchanged apart from the added `??`, `??=` and binary `|` operators; what differs is
 engine behaviour, robustness and speed.
 Every row below was verified by running code — each has a regression test.
 
@@ -60,6 +60,9 @@ the normal case: editing chunks is not an administrator-only right.
 | `{"Привет"\|upper}` | `Привет` — ASCII only | `ПРИВЕТ` (`ext-mbstring` required) |
 | `{foreach range(1,10,3) as $i last=$l}` | marks `7` and `10` as last | marks `10` |
 | `ereplace` / `esplit` with an invalid pattern | TypeError | the value, with PHP's warning |
+| `{$a ~ $b * 2}`, `{$a ~ $b == "x"}`, `{$a ~ $b ?? "x"}` | `Unexpected token` after the concatenation | works; `~` binds tighter than every binary operator ([operators](./operators.md#string-operators)) |
+| `{if $a is set && $b}`, `{$a in $list ? 1 : 0}` | `Unexpected token` after `is` / `in` | works |
+| `{foreach 1..10\|range:3 as $i}` | TypeError: the step went to the end of the range | steps the range: 1, 4, 7, 10 ([operators](./operators.md#range-operator)) |
 | `{"` followed by 20 000 `}` | 0.55 s to fail, quadratic in the number of `}` | fails after 1000 tries, in milliseconds |
 
 ## Added
@@ -67,6 +70,7 @@ the normal case: editing chunks is not an administrator-only right.
 | | upstream 3.1.0 | pbFenom |
 |---|---|---|
 | `{$user.name ?? "guest"}`, `{set $limit ??= 10}` | `Unexpected token '??'` | PHP's semantics, no notice on a missing key ([operators](./operators.md#null-coalescing-operators)) |
+| `{$flags \| 4}`, `{set $b = 4 \| $f}` | `Unexpected token` — every `\|` started a modifier | bitwise or; a `\|` before a name is still a modifier ([operators](./operators.md#bitwise-operators)) |
 | sandbox | combine four `disable_*` flags by hand | `'sandbox' => true` / `pbFenom::SANDBOX` ([configuration](./configuration.md#sandboxing-untrusted-templates)) |
 | accessors under `disable_accessor` | all refused | `allowAccessors(['block', 'tpl'])` keeps the named ones |
 | warming the compile cache | not available | `compileAll()` ([configuration](./configuration.md#warming-the-cache-on-deploy)) |

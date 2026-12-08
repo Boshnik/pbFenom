@@ -4,7 +4,7 @@ pbFenom — hardened Fenom for PageBlocks
 A fork of [fenom/fenom](https://github.com/fenom-template/fenom) 3.1.0, isolated under
 its own namespace so it cannot be displaced by another component's copy.
 
-* **Template syntax:** Smarty-like, fully compatible with upstream Fenom; 1.2.0 adds `??` and `??=`.
+* **Template syntax:** Smarty-like, fully compatible with upstream Fenom; 1.2.0 adds `??`, `??=` and the binary `|`.
 * **PHP:** 8.2+
 * **Differences from upstream:** [English](./docs/en/upstream-diff.md) · [Русский](./docs/ru/upstream-diff.md)
 
@@ -97,6 +97,9 @@ a tag with an unclosed string fails in milliseconds instead of quadratic time.
 
 * `??` and `??=` with PHP's semantics: `{$user.name ?? "guest"}`, `{set $limit ??= 10}`
   ([operators](./docs/en/operators.md)).
+* The bitwise or `{$flags | 4}`: a `|` before a name is a modifier, any other `|` is the
+  operator. `{foreach 1..10|range:3}` steps the range; after `~`, `is` and `in` any operator
+  may follow (`{$a ~ $b == "x"}`).
 * The `sandbox` preset (`pbFenom::SANDBOX`) and `allowAccessors()`, a whitelist of
   accessors kept under `disable_accessor`.
 * `compileAll()` warms the compile cache on deploy, so production can run without
