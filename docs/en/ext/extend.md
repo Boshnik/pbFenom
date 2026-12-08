@@ -52,6 +52,13 @@ The parameter names become part of your template API: renaming one breaks templa
 and a native function exposes PHP's own naming (`strtoupper` takes `$string`). A missing
 required argument is reported at compile time.
 
+A parameter that accepts `null` and has no default gets `null` when the tag leaves it out
+(`function (?string $a, string $b)` with `{f b="ok"}` is `f(null, "ok")`). A variadic
+parameter takes every remaining bare argument, or none: with
+`function (string $a, string ...$rest)`, `{v "x" "y" "z"}` is `v("x", "y", "z")` and
+`{v a="x"}` is `v("x")`. A bare argument goes to the parameter at its position, also when
+an earlier parameter is passed by name.
+
 Any callable works — closures, array callables, invokable objects, `Class::method`
 strings, plain function names. Note that a closure cannot be named in generated code, so
 it is reached through the registry at runtime; a string callable is marginally faster.

@@ -1467,7 +1467,9 @@ class pbFenom
     public function enterRender(string $name): void
     {
         if (++$this->_render_depth > self::$max_template_depth) {
-            $this->_render_depth = 0;
+            // undo only this level: the levels still open are left by their own
+            // leaveRender(), and code that catches the exception keeps counting right
+            $this->_render_depth--;
             throw new pbFenom\Error\TemplateException(
                 "Template nesting is too deep (" . self::$max_template_depth . ") at `$name`, "
                 . "probably a cyclic {include}"

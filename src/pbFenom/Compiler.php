@@ -917,13 +917,27 @@ class Compiler
         $args = array();
         $params = $tag->tpl->parseParams($tokens);
         foreach ($ref->getParameters() as $param) {
+            if ($param->isVariadic()) {
+                // always the last parameter and has no default (getDefaultValue() throws):
+                // the value passed by its name, then every remaining positional argument
+                if (isset($params[$param->getName()])) {
+                    $args[] = $params[$param->getName()];
+                }
+                for ($i = $param->getPosition(); isset($params[$i]); $i++) {
+                    $args[] = $params[$i];
+                }
+                break;
+            }
             if (isset($params[$param->getName()])) {
                 $args[] = $params[$param->getName()];
             } elseif (isset($params[$param->getPosition()])) {
                 $args[] = $params[$param->getPosition()];
             } elseif ($param->isOptional()) {
                 $args[] = var_export($param->getDefaultValue(), true);
-            } elseif (!$param->allowsNull()) {
+            } elseif ($param->allowsNull()) {
+                // skipping it slid the next argument into its place
+                $args[] = 'null';
+            } else {
                 throw new InvalidUsageException(
                     "Function {$tag->name} requires the '{$param->getName()}' argument"
                 );

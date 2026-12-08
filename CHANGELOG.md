@@ -169,6 +169,21 @@ Fixed
   The donor's namespace is now replaced by the alias (or dropped without one).
 - `{import}` of a template without macros did not record it as a dependency, so under
   `auto_reload` adding a macro to that template later did not recompile the importer.
+- `addFunctionSmart()`: a parameter that accepts `null` and has no default was skipped
+  when the tag left it out, so the next argument took its place: `fn(?string $a, string $b)`
+  with `{f b="ok"}` called `f("ok")` (`ArgumentCountError`). It now gets `null`, and a
+  default after it is no longer passed in its place.
+- `addFunctionSmart()` with a variadic parameter (`fn(string $a, string ...$rest)`,
+  `sprintf`): a call without extra arguments failed to compile with "Failed to retrieve the
+  default value", and of several extra arguments only the first was passed. The variadic
+  parameter now takes every remaining positional argument, or none.
+- The render and macro depth counters were set to 0 when the limit
+  (`pbFenom::$max_template_depth`, `pbFenom::MAX_MACRO_RECURSIVE`) was hit, although the
+  levels still open count themselves down on the way out. Code that caught the
+  `TemplateException` at an intermediate depth (a function rendering a template or
+  calling a macro) went on with the open template levels forgotten, or with a negative
+  macro counter that a failing render left on the `Render` for good, so the next nesting
+  went past the limit. Only the level that failed is undone now.
 
 Changed
 
