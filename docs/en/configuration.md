@@ -37,7 +37,9 @@ $fenom->setCompileId('admin_');
 
 You rarely need it — the cache key already includes a fingerprint of the registered
 modifiers, tags, accessors, tests, function whitelist, call filters and the charset (see
-`getSignature()` below).
+`getSignature()` below). It does not include the [source filters](#callbacks-and-filters),
+so two instances that differ only in their filters need different compile ids or
+directories.
 
 ### Template settings
 
@@ -242,8 +244,9 @@ cannot creep back in.
 Templates normally compile to PHP files that are `include`d. Where there is no file by
 design — `disable_cache`, and `compileCode()` for a template built from a string at
 runtime — the generated code is served through a private stream wrapper and `include`d
-from memory. This needs no `allow_url_include`, costs the same as `eval()` did, and
-gives errors that name the template instead of reporting `eval()'d code on line N`.
+from memory. This needs no `allow_url_include`, costs a few microseconds more per load than
+`eval()` did (less than compiling even a one-line template, which both modes do anyway),
+and gives errors that name the template instead of reporting `eval()'d code on line N`.
 
 Note that neither of those two modes can benefit from opcache: there is no file to cache.
 `disable_cache` is for tests, not production.
@@ -254,9 +257,15 @@ Cyclic `{include}`, `{insert}` and `{extends}`, and runaway `{macro}` recursion,
 with an ordinary exception instead of exhausting the PHP stack or memory.
 
 ```php
-pbFenom::$max_template_depth = 32;      // templates
-pbFenom::MAX_MACRO_RECURSIVE;           // macros, 32
+pbFenom::$max_template_depth = 32;      // templates, a static property: may be changed
+pbFenom::MAX_MACRO_RECURSIVE;           // macros, a class constant: 32
 ```
+
+A cyclic `{insert}` or `{extends}` is caught while compiling and throws
+`pbFenom\Error\CompileException`; a cyclic `{include}` and a runaway macro are caught while
+rendering and throw `pbFenom\Error\TemplateException`. The limit counts nesting, not
+cycles, so legitimate nesting deeper than `$max_template_depth` is refused too: raise the
+property if your templates need it.
 
 ### Charset
 
@@ -264,18 +273,25 @@ pbFenom::MAX_MACRO_RECURSIVE;           // macros, 32
 pbFenom::$charset = 'UTF-8';
 ```
 
-Used by auto-escaping and by the `escape` / `unescape` modifiers. It is baked into the
-compiled template at compile time and is part of the cache key, so changing it
-invalidates the affected caches.
+Used by HTML escaping of output (*auto_escape*, the `{escape}` block, the `:escape` tag option)
+and by the `escape` (`html` and `attr` strategies), `upper`, `lower` and `length`
+modifiers; `unescape` does not depend on it. Output escaping writes the charset into the
+compiled template when it differs from PHP's `default_charset`, while the modifiers read
+it at render time. The charset, and whether it matches `default_charset`, are part of the
+[cache signature](#cache-signature), so after a change templates are compiled again
+under new file names.
 
 ## Extends
 
 ### Template providers
 
 Templates need not live on a filesystem — they may come from a database or any other
-store. A provider tells pbFenom how to read a template, how to check whether it has
-changed and, optionally, where to cache it. A provider implements
-`pbFenom\ProviderInterface`; the bundled `pbFenom\Provider` reads from a directory.
+store. A provider tells pbFenom whether a template exists, how to read it, when it was
+last changed and which templates it has (for `compileAll()`). A provider implements
+`pbFenom\ProviderInterface`; the bundled `pbFenom\Provider` reads from a directory. Where
+a provider's templates are compiled is not up to the provider: it is the third argument of
+`addProvider()`, checked like `setCompileDir()`, and the main compile directory without
+it. See [template providers](./ext/provider.md) for a complete provider.
 
 ```php
 $fenom = new pbFenom(new pbFenom\Provider($tpl_dir));
@@ -308,17 +324,25 @@ destabilise the key between processes. Other objects count by class.
 
 The value is memoised. Every registering method resets it, and a change of
 `pbFenom::$charset` or `default_charset` is picked up on the next call. Tags and
-modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not part of it.
+modifiers supplied by a `_loadTag()` / `_loadModifier()` override are not part of it,
+and neither are the [source filters](#callbacks-and-filters).
 
 ### Callbacks and filters
 
+Filters change the template while it is compiled; they run in the order they were added
+and are not called at render time. They are **not** part of the
+[cache signature](#cache-signature): after adding or changing one, remove the compiled
+templates with `clearAllCompiles()` (or turn on *force_compile* while developing),
+otherwise artifacts compiled without it keep being served.
+
 #### Before compile callback
 
-Runs on the raw template source before it is parsed.
+Runs on the raw template source before it is parsed. This one turns
+`<!--# note #-->` into the template comment `{* note *}`:
 
 ```php
 $fenom->addPreFilter(function (pbFenom\Template $tpl, string $src): string {
-    return str_replace('<!--#', '{*', $src);
+    return str_replace(['<!--#', '#-->'], ['{*', '*}'], $src);
 });
 ```
 
@@ -358,5 +382,9 @@ $fenom->addPostFilter(function (pbFenom\Template $tpl, string $body): string {
 
 ```php
 $fenom->addTest('email', 'filter_var(%s, FILTER_VALIDATE_EMAIL) !== false');
-// {if $addr is email} ... {/if}
+// {if $addr is email} ... {/if}, {if $addr is not email} ... {/if}
 ```
+
+The format is PHP code written into the compiled template as it is: the `disable_*`
+options do not check it, so `filter_var()` above works under the sandbox too. Tests are
+part of the [cache signature](#cache-signature).
