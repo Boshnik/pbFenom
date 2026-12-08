@@ -66,8 +66,9 @@ All options are **off** by default.
 | *disable_methods*      | `pbFenom::DENY_METHODS`      | forbid calling methods on objects | |
 | *disable_native_funcs* | `pbFenom::DENY_NATIVE_FUNCS` | forbid native functions except the allowed list | |
 | *disable_php_calls*    | `pbFenom::DENY_PHP_CALLS`    | forbid `{$.php}` and `{$.call}` | |
-| *disable_accessor*     | `pbFenom::DENY_ACCESSOR`     | forbid every `{$.…}` accessor | |
+| *disable_accessor*     | `pbFenom::DENY_ACCESSOR`     | forbid every `{$.…}` accessor except those passed to `allowAccessors()` | |
 | *disable_statics*      | `pbFenom::DENY_STATICS`      | deprecated alias of *disable_php_calls* (same value) | |
+| *sandbox*              | `pbFenom::SANDBOX`           | *disable_native_funcs*, *disable_methods*, *disable_php_calls* and *disable_accessor* together: see [sandboxing](#sandboxing-untrusted-templates) | |
 
 ```php
 $fenom->setOptions(array(
@@ -80,26 +81,107 @@ $fenom->setOptions(pbFenom::AUTO_ESCAPE | pbFenom::FORCE_INCLUDE);
 
 ### Sandboxing untrusted templates
 
-If template authors are not fully trusted, combine the `disable_*` options. They are
-enforced consistently: a call blocked as `{phpversion()}` is also blocked as
-`{$.php.phpversion()}`.
+If template authors are not fully trusted, turn on the `sandbox` preset:
 
 ```php
-$fenom->setOptions(
-    pbFenom::DENY_NATIVE_FUNCS | pbFenom::DENY_METHODS |
-    pbFenom::DENY_PHP_CALLS    | pbFenom::DENY_ACCESSOR
-);
+$fenom = pbFenom::factory($tpl_dir, $compile_dir, ['sandbox' => true]);
+// or later, the same thing
+$fenom->setOptions(pbFenom::SANDBOX);
 ```
 
-`DENY_NATIVE_FUNCS` is a whitelist rather than a blanket ban — extend it with
-`addAllowedFunctions()`. To let a narrow set of callables through `{$.php}` / `{$.call}`
-without opening everything, register call filters; **any** matching filter allows the
-call:
+`pbFenom::SANDBOX` is the four `disable_*` flags together —
+`DENY_NATIVE_FUNCS | DENY_METHODS | DENY_PHP_CALLS | DENY_ACCESSOR` — and `getOptions()`
+reports exactly those four bits. `'sandbox' => false` clears all four, including any of
+them set on its own. Array keys are applied in order, so a single flag can be lifted after
+the preset:
+
+```php
+$fenom->setOptions(['sandbox' => true, 'disable_methods' => false]);
+```
+
+Set the sandbox on the instance, with `factory()` or `setOptions()`: the extra `$options`
+argument of `getTemplate()` does not apply it.
+
+Under the sandbox a template cannot:
+
+* call PHP functions outside the allowed list (`{phpversion()}` fails as an unknown
+  function); extend the list with `addAllowedFunctions()`;
+* call a method on any object, wherever the chain starts: `{$user->delete()}`,
+  `{make()->run()}`, `{$.tpl.storage->setOptions(0)}`;
+* call static methods (`{App::boot()}`) or reach PHP through `{$.php}` / `{$.call}`;
+* use any `{$.…}` accessor except those whitelisted with `allowAccessors()`.
+
+The checks are consistent: a call blocked as `{phpversion()}` is also blocked as
+`{$.php.phpversion()}`. A violation is reported at compile time as
+`pbFenom\Error\SecurityException`, except a function outside the allowed list, which is a
+`CompileException` ("Function … not found").
+
+To let a narrow set of callables through `{$.php}` / `{$.call}` once `disable_php_calls`
+is lifted, register call filters; **any** matching filter allows the call:
 
 ```php
 $fenom->addCallFilter('App\Helper\*');
 $fenom->addCallFilter('App\Format\*::*');
 ```
+
+#### Accessor whitelist
+
+`disable_accessor` alone refuses every accessor, harmless ones included. Keep the ones the
+templates need:
+
+```php
+$fenom->setOptions(['sandbox' => true]);
+$fenom->allowAccessors(['block', 'tpl']);
+// {$.block.sidebar} and {$.tpl.name} compile, {$.server.PATH} is refused
+```
+
+The whitelist is cumulative, `getAllowedAccessors()` returns it, it matters only while
+`disable_accessor` is on, and it is part of the [cache signature](#cache-signature). It
+lifts `disable_accessor` and nothing else: a whitelisted `{$.php}` / `{$.call}` is still
+refused by `disable_php_calls` (and, with that lifted, still obeys the allowed-function list
+and the call filters), and nothing returned by an accessor can have a method called on it
+while `disable_methods` is on.
+
+What a whitelisted built-in accessor gives the template:
+
+| Accessor | Exposes |
+| -------- | ------- |
+| `block`, `version` | whether a block is defined; the pbFenom version. Harmless. |
+| `tpl` | name, base name, scheme, modification time and options of the current template, plus the engine and provider objects (`$.tpl.storage`, `$.tpl.provider`). |
+| `const` | the value of any constant, class constants included. |
+| `get`, `post`, `request`, `cookie`, `files`, `session`, `server`, `env`, `globals` | read access to the superglobal: secrets in `$_SERVER` / `$_ENV`, session data, every global variable. |
+| `fetch` | any template the provider serves, by a name computed at render time. It is compiled under the same options, sandbox included — the reach of `{include}`. |
+| `php`, `call` | nothing while `disable_php_calls` is on. |
+
+**Do not lift `disable_methods` while `tpl`, `globals`, `session` or another accessor
+that can return an object is whitelisted.** `$.tpl.storage` is the engine itself:
+with methods allowed, `{set $x = $.tpl.storage->setOptions(0)}` switches the sandbox off
+for everything compiled after it.
+
+Accessors the host registers with `addAccessor()`, `addAccessorSmart()` or
+`addAccessorCallback()` run host code; whitelisting one gives the template whatever that
+code does, and the other flags do not look inside it.
+
+#### What the sandbox does not restrict
+
+* **Public properties.** Any public property of an object the template can reach is
+  readable, through chains too: `{$user->password_hash}`, `{make()->config->dsn}`. So are
+  array elements. Pass templates only the data they may see.
+* **Host-registered callables.** Functions, modifiers, tags and accessors you register run
+  their PHP unchecked; the `disable_*` flags only stop a method being called on what they
+  return. The default allowed functions include `constant()`, so `{constant('DB_PASSWORD')}`
+  works even with `{$.const}` refused.
+* **Regular expressions.** `ereplace`, `ematch` and `esplit` take the pattern from the
+  template, so a catastrophic-backtracking pattern burns CPU up to `pcre.backtrack_limit`.
+* **Templates.** `{include}`, `{insert}`, `{extends}`, `{use}` and `{$.fetch}` reach every
+  template the provider serves, by a name the template chooses. Point the provider only at
+  templates the authors may read.
+* **Time and memory.** There is no protection against denial of service:
+  `{for $i = 1 to=1000000000}`, nested loops and huge strings run until
+  `max_execution_time` or `memory_limit` stops them. The [recursion limit](#recursion-limit)
+  only stops infinite `{include}` / `{macro}` recursion. Use PHP limits or a separate
+  process.
+* **Output escaping.** The sandbox does not turn on `auto_escape`.
 
 ### About eval()
 
@@ -165,7 +247,7 @@ A digest of everything that can change generated code or decide whether a templa
 compiles: the registered modifiers and tests; each tag's type, string callbacks and nested
 tags; each accessor's string callback, or the PHP code and parser of an
 `addAccessorSmart()` accessor; the `addAllowedFunctions()` whitelist and the disabled
-functions; the `addCallFilter()` patterns; the charset and whether it matches
+functions; the `allowAccessors()` whitelist; the `addCallFilter()` patterns; the charset and whether it matches
 `default_charset`; and the cache format version. It is folded into every compiled
 filename, so two differently configured instances can safely share one compile directory,
 while identically configured ones share artifacts whatever order they registered things

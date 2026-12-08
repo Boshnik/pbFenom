@@ -1245,7 +1245,8 @@ class Template extends Render
     public function parseAccessor(Tokenizer $tokens, ?bool &$is_var = false): string
     {
         $accessor = $tokens->need('$')->next()->need('.')->next()->current();
-        if ($this->_options & pbFenom::DENY_ACCESSOR) {
+        if (($this->_options & pbFenom::DENY_ACCESSOR)
+            && !in_array($accessor, $this->getStorage()->getAllowedAccessors(), true)) {
             // DENY_ACCESSOR used to be declared and mapped in setOptions() but never
             // checked anywhere, so `disable_accessor` silently enforced nothing.
             throw new \LogicException("Accessor \$.$accessor is disabled");

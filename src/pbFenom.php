@@ -53,6 +53,12 @@ class pbFenom
      * @deprecated
      */
     const DENY_STATICS      = 0x2000;
+    /**
+     * Preset for untrusted templates: the four DENY_* flags together. Option key
+     * `sandbox`; turning it off clears all four. Accessors can be let back in one by one
+     * with allowAccessors().
+     */
+    const SANDBOX = self::DENY_NATIVE_FUNCS | self::DENY_METHODS | self::DENY_PHP_CALLS | self::DENY_ACCESSOR;
 
     /* Default parsers */
     const DEFAULT_CLOSE_COMPILER = 'pbFenom\Compiler::stdClose';
@@ -114,7 +120,14 @@ class pbFenom
         "disable_statics"      => self::DENY_STATICS,
         "strip"                => self::AUTO_STRIP,
         "debug_comments"       => self::DEBUG_COMMENTS,
+        "sandbox"              => self::SANDBOX,
     ];
+
+    /**
+     * @var array<string, true> accessors still available under DENY_ACCESSOR
+     * @see allowAccessors
+     */
+    protected array $_allowed_accessors = [];
 
     /**
      * @var callable[]
@@ -1027,6 +1040,38 @@ class pbFenom
     }
 
     /**
+     * Keep these accessors available while DENY_ACCESSOR (`disable_accessor`, part of
+     * `sandbox`) refuses the rest. Cumulative. Lifts DENY_ACCESSOR only: {$.php} and
+     * {$.call} still answer to DENY_PHP_CALLS, DENY_NATIVE_FUNCS and the call filters, and
+     * whatever an accessor returns still answers to DENY_METHODS.
+     *
+     * @param string[] $names accessor names without the `$.` prefix, e.g. ['block', 'tpl']
+     * @return static
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    public function allowAccessors(array $names): static
+    {
+        foreach ($names as $name) {
+            if (!is_string($name)) {
+                throw new \InvalidArgumentException('Accessor names must be strings, ' . get_debug_type($name) . ' given');
+            }
+        }
+        $this->_resetSignature();
+        $this->_allowed_accessors += array_fill_keys($names, true);
+        return $this;
+    }
+
+    /**
+     * Accessors whitelisted by allowAccessors(), sorted
+     *
+     * @return string[]
+     */
+    public function getAllowedAccessors(): array
+    {
+        return self::_sortedSet(array_map('strval', array_keys($this->_allowed_accessors)));
+    }
+
+    /**
      * Get an accessor
      * @param string $name
      * @param string|null $key
@@ -1341,6 +1386,8 @@ class pbFenom
             // otherwise run where it is not
             '_allowed_funcs'     => self::_sortedSet(array_map('strval', array_keys($this->_allowed_funcs))),
             'call_filters'       => self::_sortedSet($this->call_filters),
+            // checked at compile time only, like _allowed_funcs
+            '_allowed_accessors' => $this->getAllowedAccessors(),
         ];
     }
 

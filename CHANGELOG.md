@@ -66,6 +66,16 @@ Added
   `$count ?? (0 > 5)`; a modifier binds to the operand it follows, so
   `{$name ?? "guest"|upper}` upper-cases only `"guest"`; and a `?:`, `!:`, `?` or `!`
   after `??` tests the whole `??` expression, as PHP's `?:` does. See `docs/*/operators.md`.
+- The `sandbox` preset: `pbFenom::SANDBOX` and the option key `sandbox` stand for
+  `DENY_NATIVE_FUNCS | DENY_METHODS | DENY_PHP_CALLS | DENY_ACCESSOR`; `'sandbox' => false`
+  clears all four.
+- `pbFenom::allowAccessors(array $names)` and `getAllowedAccessors()`: accessors that stay
+  available under `disable_accessor`, e.g. `allowAccessors(['block', 'tpl'])`. Cumulative;
+  part of the cache signature. It lifts `disable_accessor` only, so a whitelisted `{$.php}`
+  is still refused by `disable_php_calls`. The sandbox section of `docs/*/configuration.md`
+  is rewritten: the preset, what each whitelisted built-in accessor exposes, and what the
+  sandbox does not restrict (public properties, host-registered callables, `constant()`,
+  regular expressions, template reach, time and memory).
 
 Fixed
 
