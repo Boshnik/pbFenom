@@ -75,8 +75,9 @@ Fixed
   the loop variables as plain values ahead of `$var`. Behaviour is upstream's again:
   what the parent writes to the loop variable is still seen by a later `{include}`,
   `{insert}` still shares the parent's scope, and a closure registered with
-  `addFunction()` still gets `$var` by reference. Cost on a 1000-row table: none
-  measurable; with one `{include}` per row, about 3%.
+  `addFunction()` still gets `$var` by reference. On a 1000-row table a loop without
+  `{include}` costs the same; one `{include}` per row costs a few percent (3–6% in our
+  measurements), still faster than upstream.
 
 ## pbFenom 1.1.0
 
