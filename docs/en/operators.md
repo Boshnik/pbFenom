@@ -44,7 +44,7 @@ Operators
 
 ### Bitwise operators
 
-* `$a | $b` - or
+* `$a | $b` - or (see the note below)
 * `$a & $b` - and
 * `$a ^ $b` - xor
 * `~$a` - not, unary operator
@@ -52,8 +52,12 @@ Operators
 * `$a >> $b` - shift right
 
 ```smarty
-{if $a & 1} {var $b = 4 | $flags} {/if}
+{if $a & 1} {set $b = 4} {set $b |= $flags} {/if}
 ```
+
+Inside a tag `|` always starts a modifier, so the binary `$a | $b` cannot be written in an
+expression, parentheses included: `{set $b = 4 | $flags}` fails to compile. Use the
+assignment `|=`, as above.
 
 ### Assignment operators
 

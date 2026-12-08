@@ -280,9 +280,9 @@ $fenom->getSignature(); // e.g. "91447a6622bb"
 A digest of everything that can change generated code or decide whether a template
 compiles: the registered modifiers and tests; each tag's type, string callbacks and nested
 tags; each accessor's string callback, or the PHP code and parser of an
-`addAccessorSmart()` accessor; the `addAllowedFunctions()` whitelist and the disabled
-functions; the `allowAccessors()` whitelist; the `addCallFilter()` patterns; the charset and whether it matches
-`default_charset`; and the cache format version. It is folded into every compiled
+`addAccessorSmart()` accessor; the `addAllowedFunctions()` whitelist; the
+`allowAccessors()` whitelist; the `addCallFilter()` patterns; the charset and whether it
+matches `default_charset`; and the cache format version. It is folded into every compiled
 filename, so two differently configured instances can safely share one compile directory,
 while identically configured ones share artifacts whatever order they registered things
 in. Closure callables are replaced by a marker on purpose — they compile to a runtime

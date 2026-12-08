@@ -4,7 +4,7 @@ pbFenom — hardened Fenom for PageBlocks
 A fork of [fenom/fenom](https://github.com/fenom-template/fenom) 3.1.0, isolated under
 its own namespace so it cannot be displaced by another component's copy.
 
-* **Template syntax:** unchanged — Smarty-like, fully compatible with upstream Fenom.
+* **Template syntax:** Smarty-like, fully compatible with upstream Fenom; 1.2.0 adds `??` and `??=`.
 * **PHP:** 8.2+
 * **Differences from upstream:** [English](./docs/en/upstream-diff.md) · [Русский](./docs/ru/upstream-diff.md)
 
@@ -65,8 +65,15 @@ Templates need no changes at all.
 | `{include}` / `{insert}` cycle | uncatchable fatal (stack or memory) | catchable exception, named template |
 | runaway `{macro}` | PHP's bare "max call stack" | enforces `MAX_MACRO_RECURSIVE` |
 | `AUTO_RELOAD` after a template edit | throws until the cache is cleared by hand | recompiles |
-| two instances, one compile dir | serve each other's artifacts | keyed by `getSignature()` |
+| two instances, one compile dir | serve each other's artifacts | keyed by `getSignature()`, which covers accessor code, the function whitelist and call filters |
 | `eval()` | used for `force_compile`, `disable_cache`, `compileCode()` | **none anywhere** |
+| block name with `*/`, plus `{parent}` | closes a PHP comment — runs code | name hashed, never in the code |
+| template name with `*/` or `'` | runs code from the artifact header / a dynamic `{extends}` | written with `var_export()` |
+| `disable_methods` | checked only on chains that start at a variable: `{mk()->run()}` runs | every call in a chain |
+| `{cycle}` under `auto_escape` | printed raw | escaped like `{$var}` |
+| `addProvider()` compile dir | not checked | same rules as `setCompileDir()` |
+| `clearAllCompiles()` | deletes the compile dir recursively | removes only pbFenom's artifacts |
+| temporary artifact name | `mt_rand(0, 100000)` | `random_bytes(8)` |
 
 Note the compile directory holds PHP that is `include()`d unconditionally: it must not be
 shared or reachable over HTTP.
@@ -77,7 +84,22 @@ shared or reachable over HTTP.
 `Modifier::length()` counts astral characters · `*/` in a tag no longer breaks the
 generated PHP · `AUTO_STRIP` no longer blanks non-UTF-8 templates ·
 `getModifier()`/`getTag()` accept their own default argument · removed the dead
-`$.tag` accessor.
+`$.tag` accessor · a recompiled template is invalidated in opcache · an exception
+inside `{set}`, `{filter}` or a block function no longer leaves output buffers open ·
+the bitwise `&` and reserved words as keys (`{$i.static}`) compile on PHP 8.1+ ·
+`upper`/`lower` convert non-ASCII letters (`ext-mbstring` is required) ·
+`{foreach ... last=}` over a stepped `range()` marks the right element ·
+`ereplace`/`esplit` with an invalid pattern return the value instead of a `TypeError` ·
+a tag with an unclosed string fails in milliseconds instead of quadratic time.
+
+### Added in 1.2.0
+
+* `??` and `??=` with PHP's semantics: `{$user.name ?? "guest"}`, `{set $limit ??= 10}`
+  ([operators](./docs/en/operators.md)).
+* The `sandbox` preset (`pbFenom::SANDBOX`) and `allowAccessors()`, a whitelist of
+  accessors kept under `disable_accessor`.
+* `compileAll()` warms the compile cache on deploy, so production can run without
+  `auto_reload` ([configuration](./docs/en/configuration.md)).
 
 ### Performance
 
@@ -90,13 +112,18 @@ accumulated body on every `{/foreach}`, `{/block}` and `{/macro}`.
 | 512 KB | 4 771 ms | 170 ms |
 | 1 MB | 35 844 ms | 340 ms |
 
-Compilation is now linear, and the generated code is byte-for-byte identical to
-upstream's.
+Compilation is now linear; the fix itself does not change the generated code.
 
 Rendering: `{include}` in a loop is 1.64x faster (a static name is resolved once per
 render); a page under `AUTO_RELOAD` is 3.3x faster (25.3 -> 7.6 us); `{foreach}` binds
 its loop variable to a local reference, which is ~7% on a 1000-row table. Per-tag debug
 comments moved behind the `debug_comments` option — they were ~45% of a generated file.
+
+In 1.2.0 an `{include}` inside `{foreach}` unbinds those references for the call, so the
+nested template cannot write into the parent's loop variable. On a 1000-row table a loop
+without `{include}` costs the same as in 1.1.0; one `{include}` per row costs 3–6% more
+than in 1.1.0 and is still faster than upstream (by 16–24% in two measurements on
+different templates).
 
 ## Tests
 
@@ -104,7 +131,7 @@ comments moved behind the `debug_comments` option — they were ~45% of a genera
 composer install && vendor/bin/phpunit
 ```
 
-1053 tests — 937 from upstream plus 116 regression tests.
+1549 tests, 2828 assertions in the last full run.
 
 ## License
 

@@ -1,7 +1,8 @@
 Modifier length
 ===============
 
-The modifier returns the number of items of a sequence or mapping, or the length of a string (works with UTF8 without `mbstring`)
+The modifier returns the number of items of an array or a `Countable` object, or the number of characters in a string,
+counted with `mb_strlen()` in `pbFenom::$charset` (UTF-8 by default, so `{"😀"|length}` is 1). Anything else gives 0.
 
 ```smarty
 {if $images|length > 5}

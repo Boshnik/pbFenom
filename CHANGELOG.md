@@ -54,37 +54,6 @@ Security
   `{autoescape}`, `{cycle:raw}` and `{cycle:escape}` apply to it. It used to `echo` the
   value directly: with `auto_escape` on, `{cycle $a}` printed `<b>x</b>` from
   `['<b>x</b>']` unescaped.
-- `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
-
-Added
-
-- The null coalescing operators `??` and `??=` with PHP's semantics:
-  `{$user.name ?? "guest"}`, `{$a ?? $b ?? "c"}`, `{set $limit ??= 10}`. They used to
-  fail with `Unexpected token '??'`. The left operand may be a missing variable or key at
-  any depth, a `{foreach}` variable included, without a PHP notice, with or without
-  `force_verify`. Precedence and associativity are PHP's, so `{$count ?? 0 > 5}` is
-  `$count ?? (0 > 5)`; a modifier binds to the operand it follows, so
-  `{$name ?? "guest"|upper}` upper-cases only `"guest"`; and a `?:`, `!:`, `?` or `!`
-  after `??` tests the whole `??` expression, as PHP's `?:` does. See `docs/*/operators.md`.
-- The `sandbox` preset: `pbFenom::SANDBOX` and the option key `sandbox` stand for
-  `DENY_NATIVE_FUNCS | DENY_METHODS | DENY_PHP_CALLS | DENY_ACCESSOR`; `'sandbox' => false`
-  clears all four.
-- `pbFenom::allowAccessors(array $names)` and `getAllowedAccessors()`: accessors that stay
-  available under `disable_accessor`, e.g. `allowAccessors(['block', 'tpl'])`. Cumulative;
-  part of the cache signature. It lifts `disable_accessor` only, so a whitelisted `{$.php}`
-  is still refused by `disable_php_calls`. The sandbox section of `docs/*/configuration.md`
-  is rewritten: the preset, what each whitelisted built-in accessor exposes, and what the
-  sandbox does not restrict (public properties, host-registered callables, `constant()`,
-  regular expressions, template reach, time and memory).
-- `pbFenom::compileAll(?string $scm = null, string $extension = 'tpl')` warms the compile
-  cache, e.g. on deploy, so production can run without `auto_reload`: every template of
-  the provider is compiled with the instance's options into the artifact a later
-  `fetch()` loads. Returns `['compiled' => [names], 'failed' => [name => message]]` with
-  names as `fetch()` takes them; one failing template does not stop the others, an
-  unknown `$scm` throws `ProviderNotFoundException`. `$extension` is applied by the
-  built-in provider; a custom `ProviderInterface::getList()` is called without arguments,
-  as the interface declares it. Under `disable_cache` nothing is written. See "Warming the
-  cache on deploy" in `docs/*/configuration.md`.
 
 Fixed
 
@@ -189,6 +158,37 @@ Changed
   them through unchanged.
 - `pbFenom::VERSION`, and with it `{$.version}`, is `1.2.0`. It was `3.1`, the version of
   upstream Fenom.
+- `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
+
+Added
+
+- The null coalescing operators `??` and `??=` with PHP's semantics:
+  `{$user.name ?? "guest"}`, `{$a ?? $b ?? "c"}`, `{set $limit ??= 10}`. They used to
+  fail with `Unexpected token '??'`. The left operand may be a missing variable or key at
+  any depth, a `{foreach}` variable included, without a PHP notice, with or without
+  `force_verify`. Precedence and associativity are PHP's, so `{$count ?? 0 > 5}` is
+  `$count ?? (0 > 5)`; a modifier binds to the operand it follows, so
+  `{$name ?? "guest"|upper}` upper-cases only `"guest"`; and a `?:`, `!:`, `?` or `!`
+  after `??` tests the whole `??` expression, as PHP's `?:` does. See `docs/*/operators.md`.
+- The `sandbox` preset: `pbFenom::SANDBOX` and the option key `sandbox` stand for
+  `DENY_NATIVE_FUNCS | DENY_METHODS | DENY_PHP_CALLS | DENY_ACCESSOR`; `'sandbox' => false`
+  clears all four.
+- `pbFenom::allowAccessors(array $names)` and `getAllowedAccessors()`: accessors that stay
+  available under `disable_accessor`, e.g. `allowAccessors(['block', 'tpl'])`. Cumulative;
+  part of the cache signature. It lifts `disable_accessor` only, so a whitelisted `{$.php}`
+  is still refused by `disable_php_calls`. The sandbox section of `docs/*/configuration.md`
+  is rewritten: the preset, what each whitelisted built-in accessor exposes, and what the
+  sandbox does not restrict (public properties, host-registered callables, `constant()`,
+  regular expressions, template reach, time and memory).
+- `pbFenom::compileAll(?string $scm = null, string $extension = 'tpl')` warms the compile
+  cache, e.g. on deploy, so production can run without `auto_reload`: every template of
+  the provider is compiled with the instance's options into the artifact a later
+  `fetch()` loads. Returns `['compiled' => [names], 'failed' => [name => message]]` with
+  names as `fetch()` takes them; one failing template does not stop the others, an
+  unknown `$scm` throws `ProviderNotFoundException`. `$extension` is applied by the
+  built-in provider; a custom `ProviderInterface::getList()` is called without arguments,
+  as the interface declares it. Under `disable_cache` nothing is written. See "Warming the
+  cache on deploy" in `docs/*/configuration.md`.
 
 Removed
 
@@ -197,6 +197,23 @@ Removed
   consult it.
 - `.coveralls.yml`, which pointed at Travis CI, and the `sandbox/` directory, an upstream
   scratch script and templates that loaded the long-gone `src/Fenom.php`.
+
+Documentation
+
+- `README.md` and `docs/*/upstream-diff.md` list the 1.2.0 changes against upstream, and
+  the Performance notes state the cost of the `{foreach}` fix above.
+- `operators.md`: the bitwise example `{var $b = 4 | $flags}` did not compile, since `|`
+  in a tag always starts a modifier. The page now says that the binary `|` cannot be
+  written in an expression and shows `|=` instead.
+- `mods/length.md` said the modifier works without `mbstring`; it counts with
+  `mb_strlen()` in `pbFenom::$charset`, and gives 0 for values that are neither strings,
+  arrays nor `Countable`.
+- `configuration.md`: the cache-signature section no longer mentions disabled functions
+  (removed above). The Russian page's option table listed `disable_call` /
+  `pbFenom::DENY_CALL`, which do not exist, and lacked `disable_accessor` and
+  `debug_comments`; it also said the compile directory defaults to `/tmp`, and its
+  bitmask example did not match the array next to it. The Russian `syntax.md` named
+  `disable_call` for `disable_php_calls`.
 
 ## pbFenom 1.1.0
 
