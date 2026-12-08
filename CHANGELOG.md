@@ -181,6 +181,24 @@ Fixed
 - `{cycle ... index=$i}` with a negative `$i` raised "Undefined array key" and printed
   nothing, because PHP's `%` keeps the sign of the dividend. The index now wraps around
   from the end: with `["a", "b", "c"]`, `index=-1` prints `c`.
+- After a concatenation no binary operator was parsed: `{$s ~ $s + 1}`,
+  `{$a ~ $b == "x"}`, `{$a ~ $b ?? "x"}`, `{$a ~ $b ? 1 : 2}` failed with
+  `Unexpected token`, in upstream too. They compile now, and `~` keeps upstream's
+  precedence on both sides: its operands are the terms next to it, so it binds tighter than
+  every binary operator. That matches PHP's `.` for comparisons, logical operators and
+  `??`, but not for arithmetic: `{$a + $b ~ "0"}` is `$a + ($b ~ "0")` as before, and
+  `{$a ~ $b * 2}` is `($a ~ $b) * 2`. Changing the left side would change the output of
+  existing templates, so it is documented in `docs/*/operators.md` instead. A trailing
+  `{$a ~}` or `{$a ~=}` is now a compile error instead of PHP code that failed at run time.
+- After a test or containment operator no binary operator or ternary was parsed either:
+  `{if $a is set && $b}`, `{if 1 in $list && $a}`, `{$a in $list ? 1 : 0}` failed with
+  `Unexpected token`. `is` and `in` now take the term before them and any operator may
+  follow.
+- `{foreach 1..10|range:3 as $i}` failed with a `TypeError`: the parser gave `|range:3`
+  to the end of the range, `1..(10|range:3)`. A `|range` after a range now steps the whole
+  range, and modifiers after it apply to the range too; other modifiers still belong to
+  the end (`{0..$n|max:4}`), as the existing tests require. No working template changes:
+  `|range` on the end always produced the `TypeError`.
 
 Changed
 
@@ -222,6 +240,10 @@ Added
   built-in provider; a custom `ProviderInterface::getList()` is called without arguments,
   as the interface declares it. Under `disable_cache` nothing is written. See "Warming the
   cache on deploy" in `docs/*/configuration.md`.
+- The bitwise or `|` in expressions: `{$flags | 4}`, `{set $b = 4 | $f}`, `{($a | $b)}`.
+  A `|` followed by a name (or `\`) is a modifier, as before; any other `|` is the
+  operator. Every such `|` used to be a compile error, so no working template changes. An
+  operand that starts with a name needs parentheses: `{$a | (true)}`.
 
 Removed
 
@@ -236,8 +258,10 @@ Documentation
 - `README.md` and `docs/*/upstream-diff.md` list the 1.2.0 changes against upstream, and
   the Performance notes state the cost of the `{foreach}` fix above.
 - `operators.md`: the bitwise example `{var $b = 4 | $flags}` did not compile, since `|`
-  in a tag always starts a modifier. The page now says that the binary `|` cannot be
-  written in an expression and shows `|=` instead.
+  in a tag always started a modifier. It compiles now (see Added), and the page says how
+  `|` is told apart from a modifier. New sections: the precedence of `~` and the range
+  operator with `|range`. The Russian range section claimed `'a'..'f'` and `1..'f'` work;
+  bounds are integers and those throw `TypeError`.
 - `mods/length.md` said the modifier works without `mbstring`; it counts with
   `mb_strlen()` in `pbFenom::$charset`, and gives 0 for values that are neither strings,
   arrays nor `Countable`.

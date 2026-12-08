@@ -52,12 +52,22 @@ Operators
 * `$a >> $b` - shift right
 
 ```smarty
-{if $a & 1} {set $b = 4} {set $b |= $flags} {/if}
+{if $a & 1} {set $b = 4 | $flags} {set $b |= 8} {/if}
 ```
 
-Inside a tag `|` always starts a modifier, so the binary `$a | $b` cannot be written in an
-expression, parentheses included: `{set $b = 4 | $flags}` fails to compile. Use the
-assignment `|=`, as above.
+Inside a tag `|` also starts a [modifier](./syntax.md#modifiers). The two are told apart by
+what follows: a `|` followed by a name is a modifier, any other `|` is the bitwise or.
+
+```smarty
+{$flags | 4}         {* bitwise or *}
+{$flags|$mask}       {* bitwise or, spaces do not matter *}
+{$name | upper}      {* modifier *}
+{$name|length | 4}   {* length($name) | 4 *}
+```
+
+So an operand that starts with a name cannot follow a bitwise `|`: `{$a | true}` looks for a
+modifier `true`. Put such an operand in parentheses: `{$a | (true)}`. Before 1.2.0 every
+`|` started a modifier and the binary `|` could not be written at all.
 
 ### Assignment operators
 
@@ -91,6 +101,38 @@ assignment `|=`, as above.
 * `$a ~ $b`  - return concatenation of variables `$a` and `$b`
 * `$a ~~ $b` - return concatenation of variables `$a` and `$b` separated by a space
 * `$a ~= $b` - assignment with concatenation
+
+The operands of `~` are the terms next to it, so `~` binds tighter than any other binary
+operator, on both sides. For comparisons, logical operators and `??` this is what PHP's `.`
+does too, but unlike `.` in PHP 8, `~` also binds tighter than `+`, `-`, `*`, `/` and `%`:
+
+```smarty
+{$a + $b ~ "0"}    {* $a + ($b ~ "0"): with $a = 1, $b = 2 outputs 21 *}
+{$a ~ $b * 2}      {* ($a ~ $b) * 2: outputs 24 *}
+{($a + $b) ~ "0"}  {* 30 *}
+{$a ~ ($b * 2)}    {* 14 *}
+{$a ~ $b == "12"}  {* ($a ~ $b) == "12", as in PHP *}
+```
+
+This is upstream Fenom's behaviour and it is kept, so existing templates render as before.
+Put arithmetic in parentheses when it meets `~`.
+
+### Range operator
+
+`$from..$to` is an iterator over the integers from `$from` to `$to`:
+`{foreach 1..5 as $i}` iterates 1, 2, 3, 4, 5. A modifier after `$to` applies to `$to`,
+except `|range:$step`, which sets the step of the whole range (a negative step iterates
+backwards); modifiers after it apply to the range as well:
+
+```smarty
+{foreach 0..$count|max:5 as $i} ... {/foreach}   {* from 0 to max($count, 5) *}
+{foreach 1..10|range:3 as $i} ... {/foreach}     {* 1, 4, 7, 10 *}
+{foreach 1..10|range:-3 as $i} ... {/foreach}    {* 10, 7, 4, 1 *}
+{1..10|range:3|length}                           {* 4 *}
+```
+
+`range(1..10, 3)` and `(1..10)|range:3` do the same. Before 1.2.0, `1..10|range:3` passed
+the step to the end of the range and failed with a `TypeError`.
 
 ### Ternary operators
 
@@ -184,3 +226,6 @@ Tests can be negated by using the `not in` operator.
 {5 in [1, 5, 25, 125]}
 {99 in keys [1, 5, 25, 99 => 125]}
 ```
+
+A test or containment operator takes the term before it, and any operator may follow it:
+`{if $a is set && $b in $list}`, `{$item in $list ? "yes" : "no"}`.

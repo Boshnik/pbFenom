@@ -814,6 +814,24 @@ class Template extends Render
             // parse term
             $term = $this->parseTerm($tokens, $var, -1); // term of the expression
             if ($term !== "") {
+                if ($tokens->is('~') && !$tokens->isNext('=')) {
+                    // concatenation takes its operands before any other binary operator
+                    $term = $this->parseConcat($tokens, $term);
+                    $var  = false;
+                }
+                // test or containment operator: $a is set, $a in $b, ... It takes the term,
+                // and a ternary or a binary operator may follow: {if $a is set && $b}
+                while ($tokens->is(T_STRING)) {
+                    $operator = $tokens->current();
+                    if ($operator == "is") {
+                        $term = $this->parseIs($tokens, $term, $var);
+                    } elseif ($operator == "in" || ($operator == "not" && $tokens->isNextToken("in"))) {
+                        $term = $this->parseIn($tokens, $term);
+                    } else {
+                        break;
+                    }
+                    $var = false;
+                }
                 if ($tokens->is('?', '!')) {
                     if ($coalesce) {
                         // PHP ranks ?? above a ternary: {$a ?? $b ?: "c"} tests ($a ?? $b), not $b.
@@ -870,47 +888,13 @@ class Template extends Render
                 }
                 $coalesce = false;
                 $start = count($exp) + 1;
-            } elseif ($tokens->is(T_STRING)) { // test or containment operator: $a in $b, $a is set, ...
-                if (!$exp) {
-                    break;
-                }
-                $operator = $tokens->current();
-                if ($operator == "is") {
-                    $item  = array_pop($exp);
-                    $exp[] = $this->parseIs($tokens, $item, $var);
-                } elseif ($operator == "in" || ($operator == "not" && $tokens->isNextToken("in"))) {
-                    $item  = array_pop($exp);
-                    $exp[] = $this->parseIn($tokens, $item);
-                } else {
-                    break;
-                }
-            } elseif ($tokens->is('~')) { // string concatenation operator: 'asd' ~ $var
-                if ($tokens->isNext('=')) { // ~=
-                    $exp[] = ".=";
-                    $tokens->next()->next();
-                    $coalesce = false;
-                    $start = count($exp);
-                } else {
-                    $concat = array(array_pop($exp));
-
-                    while ($tokens->is('~')) {
-                        $tokens->next();
-                        if ($tokens->is(T_LNUMBER, T_DNUMBER)) {
-                            $concat[] = "strval(" . $this->parseTerm($tokens) . ")";
-                        } else {
-
-                            if ($tokens->is('~')) {
-                                $tokens->next();
-                                $concat[] = "' '";
-                            }
-                            if (!$term2 = "strval(" . $this->parseTerm($tokens) . ")") {
-                                throw new UnexpectedTokenException($tokens);
-                            }
-                            $concat[] = $term2;
-                        }
-                    }
-                    $exp[] = "(" . implode(".", $concat) . ")";
-                }
+            } elseif ($tokens->is('|')) { // bitwise or: $a | $b; a "|" before a name is a modifier, see parseTerm()
+                $op = $tokens->getAndNext();
+            } elseif ($tokens->is('~') && $tokens->isNext('=')) { // assignment with concatenation: $a ~= 'asd'
+                $tokens->next()->next();
+                $op = ".=";
+                $coalesce = false;
+                $start = count($exp) + 1;
             } else {
                 break;
             }
@@ -1056,16 +1040,72 @@ class Template extends Render
                     return "";
                 }
         }
-        if (($allows & self::TERM_MODS) && $tokens->is('|')) {
+        if (($allows & self::TERM_MODS) && $this->isModifierNext($tokens)) {
             $code   = $this->parseModifier($tokens, $code);
             $is_var = false;
         }
         if (($allows & self::TERM_RANGE) && $tokens->is('.') && $tokens->isNext('.')) {
             $tokens->next()->next();
-            $code   = '(new \pbFenom\RangeIterator(' . $code . ', ' . $this->parseTerm($tokens, $var, self::TERM_MODS) . '))';
+            $to = $this->parseTerm($tokens, $var, 0);
+            if ($to === "") {
+                throw new UnexpectedTokenException($tokens);
+            }
+            // modifiers belong to the end of the range ({0..$max|min:10}), up to a |range,
+            // which steps the whole range: {1..10|range:3}. Before 1.2.0 that |range got
+            // the end number and failed with a TypeError, so no working template changes.
+            while ($this->isModifierNext($tokens) && !$tokens->isNextToken('range')) {
+                $to = $this->parseOneModifier($tokens, $to);
+            }
+            $code   = '(new \pbFenom\RangeIterator(' . $code . ', ' . $to . '))';
+            if ($this->isModifierNext($tokens)) {
+                $code = $this->parseModifier($tokens, $code);
+            }
             $is_var = false;
         }
         return $code;
+    }
+
+    /**
+     * Whether the current token is a "|" that starts a modifier: one followed by a name.
+     * Any other "|" is the bitwise or operator: {$a | $b}, {($flags | 4)}.
+     *
+     * @param Tokenizer $tokens
+     * @return bool
+     */
+    private function isModifierNext(Tokenizer $tokens): bool
+    {
+        return $tokens->is('|') && $tokens->isNext(Tokenizer::MACRO_STRING, '\\');
+    }
+
+    /**
+     * Parse string concatenation: 'asd' ~ $var ~~ $var2 (~~ adds a space).
+     * Every operand is a term, so concatenation binds tighter than any binary operator
+     * on both sides: {$a + $b ~ "x"} is $a + ($b . "x"), {$a ~ $b + 1} is ($a . $b) + 1.
+     *
+     * @param Tokenizer $tokens
+     * @param string $first the term before the first ~
+     * @return string
+     */
+    private function parseConcat(Tokenizer $tokens, string $first): string
+    {
+        $concat = array($first);
+        while ($tokens->is('~') && !$tokens->isNext('=')) {
+            $tokens->next();
+            if ($tokens->is(T_LNUMBER, T_DNUMBER)) {
+                $concat[] = "strval(" . $this->parseTerm($tokens) . ")";
+            } else {
+                if ($tokens->is('~')) {
+                    $tokens->next();
+                    $concat[] = "' '";
+                }
+                $term = $this->parseTerm($tokens);
+                if ($term === "") {
+                    throw new UnexpectedTokenException($tokens);
+                }
+                $concat[] = "strval(" . $term . ")";
+            }
+        }
+        return "(" . implode(".", $concat) . ")";
     }
 
     /**
@@ -1590,37 +1630,51 @@ class Template extends Render
      */
     public function parseModifier(Tokenizer $tokens, $value): string
     {
-        while ($tokens->is("|")) {
-            $modifier = $tokens->getNext(Tokenizer::MACRO_STRING);
-            if ($tokens->isNext(T_DOUBLE_COLON, "\\")) {
-                $mods = $this->parseStatic($tokens);
-            } else {
-                $mods = $this->_fenom->getModifier($modifier, $this);
-                if (!$mods) {
-                    throw new CompileException("Modifier " . $tokens->current() . " not found");
-                }
-                $tokens->next();
-            }
+        while ($this->isModifierNext($tokens)) {
+            $value = $this->parseOneModifier($tokens, $value);
+        }
+        return $value;
+    }
 
-            $args = array();
-            while ($tokens->is(":")) {
-                $term = $this->parseTerm($tokens->next(), $is_var, 0);
-                if ($term === "") {
-                    throw new UnexpectedTokenException($tokens);
-                }
-                $args[] = $term;
+    /**
+     * Parse one modifier: |modifier:arg1:arg2
+     *
+     * @param Tokenizer $tokens
+     * @param string $value
+     * @return string
+     * @throws CompileException
+     */
+    private function parseOneModifier(Tokenizer $tokens, string $value): string
+    {
+        $modifier = $tokens->getNext(Tokenizer::MACRO_STRING);
+        if ($tokens->isNext(T_DOUBLE_COLON, "\\")) {
+            $mods = $this->parseStatic($tokens);
+        } else {
+            $mods = $this->_fenom->getModifier($modifier, $this);
+            if (!$mods) {
+                throw new CompileException("Modifier " . $tokens->current() . " not found");
             }
+            $tokens->next();
+        }
 
-            if (!is_string($mods)) { // dynamic modifier
-                $mods = 'call_user_func($tpl->getStorage()->getModifier("' . $modifier . '"), ';
-            } else {
-                $mods .= "(";
+        $args = array();
+        while ($tokens->is(":")) {
+            $term = $this->parseTerm($tokens->next(), $is_var, 0);
+            if ($term === "") {
+                throw new UnexpectedTokenException($tokens);
             }
-            if ($args) {
-                $value = $mods . $value . ', ' . implode(", ", $args) . ')';
-            } else {
-                $value = $mods . $value . ')';
-            }
+            $args[] = $term;
+        }
+
+        if (!is_string($mods)) { // dynamic modifier
+            $mods = 'call_user_func($tpl->getStorage()->getModifier("' . $modifier . '"), ';
+        } else {
+            $mods .= "(";
+        }
+        if ($args) {
+            $value = $mods . $value . ', ' . implode(", ", $args) . ')';
+        } else {
+            $value = $mods . $value . ')';
         }
         return $value;
     }
