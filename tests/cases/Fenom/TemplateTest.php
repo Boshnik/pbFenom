@@ -263,7 +263,7 @@ class TemplateTest extends TestCase
             array('If: {$a != 5 => 4} end', 'pbFenom\Error\CompileException', "Unexpected token '=>'"),
             array('If: {$a + (*6)} end', 'pbFenom\Error\CompileException', "Unexpected token '*'"),
             array('If: {$a + ( 6} end', 'pbFenom\Error\CompileException', "Unexpected end of expression, expect ')'"),
-            array('If: {$a end', 'pbFenom\Error\CompileException', "Unclosed tag in line"),
+            array('If: {$a end', 'pbFenom\Error\CompileException', "Unclosed tag in inline.tpl line 1"),
             array('If: {!!$a}', 'pbFenom\Error\CompileException', "Unexpected token '!'"),
         );
     }

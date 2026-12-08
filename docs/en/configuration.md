@@ -113,6 +113,13 @@ warmed files. Each artifact is replaced atomically, so warming a live directory 
 artifacts of deleted templates stay until `clearAllCompiles()`. With *disable_cache*
 nothing is written and `compileAll()` only checks that the templates compile.
 
+Once it has written artifacts, `compileAll()` also flushes the instance's in-memory
+cache (`flush()`), so an instance that warms its own cache renders the new versions
+right away, even without *auto_reload*. Other processes and instances keep the templates
+they have already loaded until they are restarted or flushed. A template requested with
+extra options, `getTemplate($name, $options)`, has an artifact of its own, which
+`compileAll()` does not write.
+
 ### Sandboxing untrusted templates
 
 If template authors are not fully trusted, turn on the `sandbox` preset:

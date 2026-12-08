@@ -151,7 +151,7 @@ Fixed
   tokenizes it again, so `{"` followed by 100 000 `}` took about 11 seconds (our machine)
   before reporting `Unclosed tag`. It now gives up after
   `Template::MAX_TAG_END_ATTEMPTS` (1000) tries with
-  `Unclosed string in tag in line N (not closed within 1000 '}')`, in a few
+  `Unclosed string in tag in NAME line N (not closed within 1000 '}')`, in a few
   milliseconds. A `}` inside a string still works as before
   (`{fx data='{"a":{"b":{}}}'}`), up to 999 of them in one tag.
 - Compile errors that are not policy violations are reported as `CompileException`
@@ -165,6 +165,24 @@ Fixed
   a subclass of the `InvalidArgumentException` it threw before. Any other
   `\LogicException` thrown from a tag compiler, `InvalidArgumentException` included, is
   still reported as `SecurityException`.
+- `{extends "x:parent.tpl"}` with an unknown provider scheme is a `CompileException`
+  naming the template and the line of the tag ("Provider for 'x' not found in
+  child.tpl line 2, near ..."), with the `ProviderNotFoundException` as its previous
+  exception. The parent is only loaded after the whole template is parsed, so the raw
+  `ProviderNotFoundException` used to escape without either. A top-level
+  `fetch('x:page.tpl')` still throws `ProviderNotFoundException`; a dynamic
+  `{extends $name}` fails the render with a `TemplateException`, as `{include $name}` does.
+- The messages for unclosed constructs name the template, like the other compile errors:
+  `Unclosed tag: {if} opened in page.tpl line 2` (several:
+  `Unclosed tags in page.tpl: {if} opened on line 1, {foreach} opened on line 2`),
+  `Unclosed tag in page.tpl line 3`, `Unclosed comment block in page.tpl line 4` and
+  `Unclosed string in tag in page.tpl line 2 (...)`; they used to say only `in line N`.
+  An unclosed comment is now reported on the line it opens on: it used to be the line of
+  the previous tag. Code matching the old text of these messages needs updating.
+- `compileAll()` flushes the instance's in-memory template cache once it has written
+  artifacts. Without `auto_reload` an instance keeps every template it has loaded, so the
+  same instance went on rendering the old version of a warmed template until `flush()`.
+  `getTemplate()` is unchanged.
 
 Changed
 

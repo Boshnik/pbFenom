@@ -626,6 +626,10 @@ class Compiler
         }
         $cname = $tpl->parsePlainArg($tokens, $name);
         if ($name) {
+            // the parent is only loaded after the whole template is parsed (extendBody()),
+            // where an unknown scheme had neither template name nor line; resolve the
+            // provider here so parseTag() reports it at this tag, as for {include}/{use}
+            $tpl->getStorage()->getProvider(strstr($name, ':', true) ?: null);
             $tpl->extends = $name;
         } else {
             $tpl->dynamic_extends = $cname;

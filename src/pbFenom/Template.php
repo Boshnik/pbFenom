@@ -259,12 +259,14 @@ class Template extends Render
                     $end = $start + 1;
                     break;
                 case "*": // comment block
+                    // append the text before the comment first: it advances $this->_line
+                    // to the line the comment opens on
+                    $this->_appendText(substr($this->_src, $pos, $start - $pos));
                     $end = strpos($this->_src, '*}', $start); // find end of the comment block
                     if ($end === false) {
-                        throw new CompileException("Unclosed comment block in line {$this->_line}", 0, 1, $this->_name, $this->_line);
+                        throw new CompileException("Unclosed comment block in {$this->_name} line {$this->_line}", 0, 1, $this->_name, $this->_line);
                     }
                     $end++;
-                    $this->_appendText(substr($this->_src, $pos, $start - $pos));
                     $comment = substr($this->_src, $start, $end - $start); // read the comment block for processing
                     $this->_line += substr_count($comment, "\n"); // count lines in comments
                     unset($comment); // cleanup
@@ -275,12 +277,12 @@ class Template extends Render
                     $attempts = 0;
                     do {
                         if (++$attempts > self::MAX_TAG_END_ATTEMPTS) {
-                            throw new CompileException("Unclosed string in tag in line {$this->_line} (not closed within " . self::MAX_TAG_END_ATTEMPTS . " '}')", 0, 1, $this->_name, $this->_line);
+                            throw new CompileException("Unclosed string in tag in {$this->_name} line {$this->_line} (not closed within " . self::MAX_TAG_END_ATTEMPTS . " '}')", 0, 1, $this->_name, $this->_line);
                         }
                         $need_more = false;
                         $end       = strpos($this->_src, '}', $end + 1); // search close-symbol of the tag
                         if ($end === false) { // if unexpected end of template
-                            throw new CompileException("Unclosed tag in line {$this->_line}", 0, 1, $this->_name, $this->_line);
+                            throw new CompileException("Unclosed tag in {$this->_name} line {$this->_line}", 0, 1, $this->_name, $this->_line);
                         }
                         $tag = substr(
                             $this->_src,
@@ -327,7 +329,11 @@ class Template extends Render
                 $_names[] = '{' . $scope->name . '} opened on line ' . $scope->line;
             }
             /* @var Tag $scope */
-            $message = "Unclosed tag" . (count($_names) > 1 ? "s" : "") . ": " . implode(", ", $_names);
+            if (count($_names) > 1) {
+                $message = "Unclosed tags in {$this->_name}: " . implode(", ", $_names);
+            } else {
+                $message = "Unclosed tag: {{$scope->name}} opened in {$this->_name} line {$scope->line}";
+            }
             throw new CompileException($message, 0, 1, $this->_name, $scope->line);
         }
         $this->_src = ""; // cleanup

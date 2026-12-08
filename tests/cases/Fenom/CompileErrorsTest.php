@@ -3,7 +3,9 @@
 namespace pbFenom;
 
 use pbFenom\Error\CompileException;
+use pbFenom\Error\ProviderNotFoundException;
 use pbFenom\Error\SecurityException;
+use pbFenom\Error\TemplateException;
 
 /**
  * Templates that used to compile into broken PHP, or to take quadratic time before
@@ -64,7 +66,7 @@ class CompileErrorsTest extends TestCase
             $this->fail('Expected CompileException');
         } catch (CompileException $e) {
             $elapsed = (hrtime(true) - $start) / 1e9;
-            $this->assertStringStartsWith('Unclosed string in tag in line 2', $e->getMessage());
+            $this->assertStringStartsWith('Unclosed string in tag in inline.tpl line 2', $e->getMessage());
             $this->assertSame(2, $e->getLine());
         }
         // a handful of milliseconds with the limit; without it the tag was re-tokenized at every '}' (seconds)
@@ -101,6 +103,101 @@ class CompileErrorsTest extends TestCase
         );
         $this->execError('{import "x:nope.tpl"}', CompileException::class, "Provider for 'x' not found");
         $this->execError('{use "x:nope.tpl"}', CompileException::class, "Provider for 'x' not found");
+    }
+
+    private function sandboxFenom(): \pbFenom
+    {
+        return \pbFenom::factory($this->sandbox . '/tpl', $this->sandbox . '/cache');
+    }
+
+    /**
+     * @return CompileException the exception fetch() threw
+     */
+    private function fetchCompileError(\pbFenom $fenom, string $name): CompileException
+    {
+        try {
+            $fenom->fetch($name, []);
+        } catch (CompileException $e) {
+            $this->assertSame(CompileException::class, get_class($e));
+            return $e;
+        }
+        $this->fail("Expected CompileException from $name");
+    }
+
+    public function testUnknownProviderInExtendsIsCompileError()
+    {
+        file_put_contents($this->sandbox . '/tpl/child.tpl', "line 1\n{extends 'zz:foo.tpl'}\n{block 'b'}x{/block}");
+        $e = $this->fetchCompileError($this->sandboxFenom(), 'child.tpl');
+        $this->assertStringStartsWith("Provider for 'zz' not found in child.tpl line 2", $e->getMessage());
+        $this->assertSame('child.tpl', $e->getFile());
+        $this->assertSame(2, $e->getLine());
+        $this->assertInstanceOf(ProviderNotFoundException::class, $e->getPrevious());
+        $this->assertSame([], glob($this->sandbox . '/cache/*'));
+
+        // inline, like {include}/{import}/{use}
+        $this->execError('{extends "x:nope.tpl"}', CompileException::class, "Provider for 'x' not found in inline.tpl line 1");
+    }
+
+    public function testUnknownProviderDeeperInTheExtendsChainNamesThatParent()
+    {
+        file_put_contents($this->sandbox . '/tpl/child.tpl', "{extends 'mid.tpl'}\n{block 'b'}x{/block}");
+        file_put_contents($this->sandbox . '/tpl/mid.tpl', "mid\n\n{extends 'zz:top.tpl'}");
+        $e = $this->fetchCompileError($this->sandboxFenom(), 'child.tpl');
+        $this->assertStringStartsWith("Provider for 'zz' not found in mid.tpl line 3", $e->getMessage());
+        $this->assertSame('mid.tpl', $e->getFile());
+        $this->assertSame(3, $e->getLine());
+    }
+
+    public function testUnknownProviderAtTopLevelIsStillProviderNotFound()
+    {
+        $this->expectException(ProviderNotFoundException::class);
+        $this->expectExceptionMessage("Provider for 'zz' not found");
+        $this->sandboxFenom()->fetch('zz:foo.tpl', []);
+    }
+
+    /**
+     * A dynamic name is only known when the template runs: an unknown scheme then fails
+     * the render like a dynamic {include $name} does, with the provider error as cause.
+     */
+    public function testUnknownProviderInDynamicExtendsFailsTheRender()
+    {
+        file_put_contents($this->sandbox . '/tpl/dyn.tpl', "{extends \$p}\n{block 'b'}x{/block}");
+        file_put_contents($this->sandbox . '/tpl/dinc.tpl', "{include \$p}");
+        $fenom = $this->sandboxFenom();
+        foreach (['dyn.tpl', 'dinc.tpl'] as $name) {
+            try {
+                $fenom->fetch($name, ['p' => 'zz:foo.tpl']);
+                $this->fail("Expected TemplateException from $name");
+            } catch (TemplateException $e) {
+                $this->assertStringContainsString("`$name`: Provider for 'zz' not found", $e->getMessage());
+                $this->assertInstanceOf(ProviderNotFoundException::class, $e->getPrevious());
+            }
+        }
+    }
+
+    /* ------------------------------------- unclosed constructs name the template */
+
+    public static function providerUnclosed(): array
+    {
+        return [
+            'block tag'       => ["a\n{if 1}\nfoo", 'Unclosed tag: {if} opened in u.tpl line 2', 2],
+            'nested tags'     => ["{if 1}\n{foreach \$a as \$b}\n", 'Unclosed tags in u.tpl: {if} opened on line 1, {foreach} opened on line 2', 2],
+            'tag at the end'  => ["a\n\n{\$x", 'Unclosed tag in u.tpl line 3', 3],
+            'comment'         => ["a\n{\$x}\n\n{* never closed", 'Unclosed comment block in u.tpl line 4', 4],
+            'string in a tag' => ["a\n" . '{"' . str_repeat('}', 1001), 'Unclosed string in tag in u.tpl line 2', 2],
+        ];
+    }
+
+    /**
+     * @dataProvider providerUnclosed
+     */
+    public function testUnclosedConstructNamesTemplateAndLine(string $src, string $message, int $line)
+    {
+        file_put_contents($this->sandbox . '/tpl/u.tpl', $src);
+        $e = $this->fetchCompileError($this->sandboxFenom(), 'u.tpl');
+        $this->assertStringStartsWith($message, $e->getMessage());
+        $this->assertSame('u.tpl', $e->getFile());
+        $this->assertSame($line, $e->getLine());
     }
 
     public function testTagNestingErrorsAreCompileErrorsNotSecurityErrors()
