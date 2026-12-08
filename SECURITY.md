@@ -13,7 +13,7 @@ made here are not automatically present upstream, and vice versa.
 
 Please report privately rather than in a public issue: open a
 [security advisory](https://github.com/Boshnik/pbFenom/security/advisories/new),
-or write to pageblocks@boshnik.com.
+or write to help@pageblocks.pro.
 
 Expect an acknowledgement within a few days. If the report also affects upstream Fenom,
 we will coordinate before publishing details.
