@@ -1118,14 +1118,17 @@ class Compiler
 
     /**
      * Runtime cycle callback
-     * @param array $vals
+     * @param mixed $vals the values; an associative array is cycled through its values
      * @param int $index
-     * @return mixed null (empty output) for an empty list
+     * @return mixed null (empty output) for an empty list or a non-array
      */
-    public static function cycle(array $vals, int $index): mixed
+    public static function cycle(mixed $vals, int $index): mixed
     {
-        if (!$vals) {
+        if (!is_array($vals) || !$vals) {
             return null; // `% count([])` is a DivisionByZeroError
+        }
+        if (!array_is_list($vals)) {
+            $vals = array_values($vals);
         }
         $count = count($vals);
         // PHP's % keeps the sign of the dividend: -1 % 3 is -1, an undefined key.

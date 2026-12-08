@@ -20,7 +20,7 @@ class Modifier
     /**
      * Date format
      *
-     * @param int|string $date
+     * @param int|string|\DateTimeInterface $date
      * @param string $format
      * @return string
      */
@@ -30,7 +30,7 @@ class Modifier
             // a numeric *string* satisfies is_numeric() but date() wants an int
             $date = (int)$date;
         } else {
-            if ($date instanceof \DateTime) {
+            if ($date instanceof \DateTimeInterface) {
                 $date = $date->getTimestamp();
             } else {
                 $date = strtotime((string)$date);
@@ -81,12 +81,22 @@ class Modifier
     }
 
     /**
-     * @param string $date
+     * @param int|string|\DateTimeInterface|null $date
      * @param string $format
      * @return string
+     * @throws \TypeError for an array or an object that is neither a date nor a Stringable
      */
-    public static function date(?string $date, string $format = "Y m d"): string
+    public static function date(mixed $date, string $format = "Y m d"): string
     {
+        if ($date instanceof \DateTimeInterface) {
+            return date($format, $date->getTimestamp());
+        }
+        if (!is_scalar($date) && $date !== null && !$date instanceof \Stringable) {
+            // what the old ?string parameter refused, instead of "Array" and the current time
+            throw new \TypeError(
+                "date: the date must be a timestamp, a string or a DateTimeInterface, " . get_debug_type($date) . " given"
+            );
+        }
         $date = (string) $date;
         if (is_numeric($date)) {
             $date = (int)$date;
@@ -225,29 +235,49 @@ class Modifier
      */
     public static function truncate(?string $string, int $length = 80, string $etc = '...', bool $by_words = false, bool $middle = false): string
     {
-        $string = (string) $string;
-        if ($middle) {
-            if (preg_match('#^(.{' . $length . '}).*?(.{' . $length . '})?$#usS', $string, $match)) {
-                if (count($match) == 3) {
-                    if ($by_words) {
-                        return preg_replace('#\s\S*$#usS', "", $match[1]) .
-                               $etc .
-                               preg_replace('#\S*\s#usS', "", $match[2]);
-                    } else {
-                        return $match[1] . $etc . $match[2];
-                    }
-                }
-            }
-        } else {
-            if (preg_match('#^(.{' . $length . '})#usS', $string, $match)) {
-                if ($by_words) {
-                    return preg_replace('#\s\S*$#usS', "", $match[1]) . $etc;
-                } else {
-                    return $match[1] . $etc;
-                }
-            }
+        $string  = (string) $string;
+        $charset = \pbFenom::$charset;
+        if (!mb_check_encoding($string, $charset)) {
+            // the PCRE /u version left a malformed string whole; mb_substr() would put "?" in it
+            return $string;
         }
-        return $string;
+        // Nothing of the string fits: only $etc is left. 0 always gave that; a negative
+        // length is not "count from the end" here.
+        $length = max($length, 0);
+        $size   = mb_strlen($string, $charset);
+        // $etc is added once the string has $length characters (with $middle, 2 × $length),
+        // also when it has exactly that many, as the PCRE version did
+        if ($middle) {
+            if ($size - $length < $length) {
+                return $string;
+            }
+            $head = mb_substr($string, 0, $length, $charset);
+            $tail = mb_substr($string, $size - $length, $length, $charset);
+            if ($by_words) {
+                $u    = self::pcreUtf8($charset);
+                $head = preg_replace('#\s\S*$#' . $u . 'sS', "", $head) ?? $head;
+                $tail = preg_replace('#\S*\s#' . $u . 'sS', "", $tail) ?? $tail;
+            }
+            return $head . $etc . $tail;
+        }
+        if ($size < $length) {
+            return $string;
+        }
+        $head = mb_substr($string, 0, $length, $charset);
+        if ($by_words) {
+            $head = preg_replace('#\s\S*$#' . self::pcreUtf8($charset) . 'sS', "", $head) ?? $head;
+        }
+        return $head . $etc;
+    }
+
+    /**
+     * The /u modifier for a string in $charset. A string in another charset is usually not
+     * valid UTF-8 and /u would fail on it; there \s and \S match bytes, which is right for
+     * a single-byte charset.
+     */
+    private static function pcreUtf8(string $charset): string
+    {
+        return strcasecmp($charset, 'UTF-8') === 0 || strcasecmp($charset, 'UTF8') === 0 ? 'u' : '';
     }
 
     /**
@@ -261,10 +291,11 @@ class Modifier
     {
         $str = (string) $str;
         $str = trim($str);
+        // preg_replace() is null on a PCRE error (a backtrack or JIT limit): keep the string
         if ($to_line) {
-            return preg_replace('#\s+#ms', ' ', $str);
+            return preg_replace('#\s+#ms', ' ', $str) ?? $str;
         } else {
-            return preg_replace('#[ \t]{2,}#', ' ', $str);
+            return preg_replace('#[ \t]{2,}#', ' ', $str) ?? $str;
         }
     }
 
@@ -319,7 +350,10 @@ class Modifier
     {
         if(is_scalar($value)) {
             if (is_array($haystack)) {
-                return in_array($value, $haystack) || array_key_exists($value, $haystack);
+                // only an int or a string is a key: a float or a bool would be cast to one,
+                // so `1.5 in $list` and `true in $list` found key 1
+                return in_array($value, $haystack)
+                    || ((is_int($value) || is_string($value)) && array_key_exists($value, $haystack));
             } elseif (is_string($haystack)) {
                 // this file is strict_types: `5 in "12345"` must not become a TypeError
                 return str_contains($haystack, (string)$value);
@@ -334,7 +368,8 @@ class Modifier
      */
     public static function isIterable(mixed $value): bool
     {
-        return is_array($value) || ($value instanceof \Iterator);
+        // what {foreach} walks: arrays and every \Traversable (\ArrayObject, \IteratorAggregate)
+        return is_iterable($value);
     }
 
     /**

@@ -210,12 +210,13 @@ Tests can be negated by using the `is not` operator.
 
 * `$a is $b` - $a identical $b
 * `$a is integer` - test variable type. Type may be int/integer, bool/boolean, float/double/decimal, array, object, scalar, string, callback/callable, number/numeric.
-* `$a is iterable` - test variable for iteration.
+* `$a is iterable` - test variable for iteration: an array or any `Traversable` (`ArrayObject`, `IteratorAggregate`, a generator), what `{foreach}` walks.
 * `$a is template` - variable `$a` contain existing template name.
 * `$a is empty` - checks if a variable is empty.
 * `$a is set` - checks if a variable is set.
 * `$a is even` - variable `$a` is even.
 * `$a is odd` - variable `$a` is odd.
+  Both cast the value to an integer first, so `"abc"`, `""` and `null` are even.
 * `$a is MyClass` or `$a is \MyClass` - variable `$a` instance of `MyClass` class
 
 ### Containment operator
@@ -223,6 +224,8 @@ Tests can be negated by using the `is not` operator.
 Tests can be negated by using the `not in` operator.
 
 * `$a in $b` - variable `$a` contains in `$b`, $b may be string, plain or assoc array.
+  In an array `$a` is looked for among the values and, if it is an int or a string, among the keys:
+  `1 in $b` is true for `$b = ['a', 'b']`, while `1.5 in $b` and `true in $b` are not.
 * `$a in list $b` - variable `$a` contains in array `$b` as value
 * `$a in keys $b` - array `$b` contain key `$a`
 * `$a in string $b` - variable `$a` contains in string `$b` as substring

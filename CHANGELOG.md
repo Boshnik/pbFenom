@@ -184,6 +184,34 @@ Fixed
   calling a macro) went on with the open template levels forgotten, or with a negative
   macro counter that a failing render left on the `Render` for good, so the next nesting
   went past the limit. Only the level that failed is undone now.
+- `|date_format` checked for `\DateTime`, so a `\DateTimeImmutable` was cast to a string
+  (`Error`), and `|date` took a string only (`TypeError` for any date object). Both take any
+  `\DateTimeInterface` now. `|date` still refuses an array or an object that is not
+  `Stringable` with a `TypeError`.
+- `is iterable` and `|iterable` were true only for an array or an `\Iterator`: an
+  `\ArrayObject` or any `\IteratorAggregate`, which `{foreach}` walks, was not iterable.
+  They are `is_iterable()` now.
+- `in` and `|in` with an array on the right looked the value up as a key whatever its type,
+  and PHP casts a float or a bool key to an int: `1.5 in $list` (with a deprecation notice)
+  and `true in $list` found key 1 in any list of two values. Only an int or a string is
+  looked up as a key now; values are compared as before (`1 in ['a', 'b']` and
+  `'x' in ['x' => 1]` stay true).
+- `{cycle}` over an associative array (`['x' => 'foo', 'y' => 'bar']`) read keys 0, 1…:
+  "Undefined array key 0" and empty output. It cycles through the values now. A value that
+  is not an array (`null`, a string) prints nothing instead of a `TypeError`.
+- `|truncate` built the length into a PCRE quantifier: over 65535 it warned ("number too big
+  in {} quantifier") and never cut, and a negative length was read as text, so nothing was
+  cut either. It counts characters with `mb_strlen()`/`mb_substr()` in `pbFenom::$charset`
+  now (a Windows-1251 string used to fail the `/u` pattern and came back whole). A length
+  of 0 or less keeps nothing of the string: the result is `$etc`, as 0 always gave. Ordinary
+  lengths, `$by_words` and `$middle` give what they gave, except that with `$middle` a final
+  newline is now part of the tail (`"abcd\n"` with 2 gave `ab...cd`, now `ab...d\n`); a string
+  that is not valid in the charset is returned whole, as before.
+- `|strip` returned `preg_replace()`'s `null` on a PCRE error (a backtrack or JIT limit), a
+  `TypeError` from a `string` method; the trimmed string is returned instead.
+- `is odd`, `is even` and `is third` applied `&` / `%` to the value as is: `{"abc" is odd}`
+  or an array was a `TypeError` ("Unsupported operand types"), a float a deprecation
+  notice. The value is cast to an int first (`"abc"`, `""` and `null` are even).
 
 Changed
 

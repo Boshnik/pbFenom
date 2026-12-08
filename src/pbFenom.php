@@ -471,9 +471,10 @@ class pbFenom
         'set'      => 'isset(%s)',
         '_empty'   => '!%s', // for none variable
         '_set'     => '(%s !== null)', // for none variable
-        'odd'      => '(%s & 1)',
-        'even'     => '!(%s %% 2)',
-        'third'    => '!(%s %% 3)'
+        // (int): `&` and `%` on a non-numeric string or an array are a TypeError in PHP 8
+        'odd'      => '((int)(%s) & 1)',
+        'even'     => '!((int)(%s) %% 2)',
+        'third'    => '!((int)(%s) %% 3)'
     ];
 
     protected array $_accessors = [

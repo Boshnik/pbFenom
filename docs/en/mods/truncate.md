@@ -19,4 +19,9 @@ Modifier truncates a variable to a character length.
 {$str|truncate:5:" ... ":true:true} output: very ... string
 ```
 
-Modifier do not use `mbstring` when works with UTF8.
+Characters are counted with `mbstring` in `pbFenom::$charset` (`UTF-8` by default), so a
+multi-byte letter or an emoji is one character. `$etc` is added whenever the string has at
+least `$length` characters (with `$middle`, at least twice `$length`), even exactly that
+many; a shorter string is returned as is. A `$length` of 0 or less keeps nothing of the
+string, the result is `$etc` alone. A string that is not valid in the charset is returned
+unchanged.
