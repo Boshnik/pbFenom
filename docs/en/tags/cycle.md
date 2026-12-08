@@ -13,3 +13,7 @@ Tag {cycle}
     <div class="{cycle ["odd", "even"] index=$i}">
 {/foreach}
 ```
+
+With `auto_escape` on, the chosen value is HTML-escaped like any `{$var}` output;
+`{autoescape}` applies to it as well. Use `{cycle:raw ...}` to print a value as is, or
+`{cycle:escape ...}` to escape it when `auto_escape` is off.

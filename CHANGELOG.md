@@ -50,7 +50,19 @@ Security
   `addAccessorSmart()`, `addAccessorCallback()`, `addAllowedFunctions()` and
   `addCallFilter()` now reset the memoised signature, and a change of `pbFenom::$charset`
   or `default_charset` after it was computed is noticed.
+- `{cycle}` now goes through the same output path as `{$var}`, so `auto_escape`,
+  `{autoescape}`, `{cycle:raw}` and `{cycle:escape}` apply to it. It used to `echo` the
+  value directly: with `auto_escape` on, `{cycle $a}` printed `<b>x</b>` from
+  `['<b>x</b>']` unescaped.
 - `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
+
+Fixed
+
+- Under `auto_escape`, `{$n}` with `$n === null` prints an empty string without the
+  `htmlspecialchars(): Passing null to parameter #1` deprecation on every output, and
+  `{$arr}` with an array prints `Array` with the same "Array to string conversion"
+  warning as without `auto_escape`, instead of a fatal `TypeError`. The escaped value is
+  now cast to string before `htmlspecialchars()`.
 
 ## pbFenom 1.1.0
 

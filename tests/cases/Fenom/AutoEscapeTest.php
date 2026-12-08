@@ -157,4 +157,72 @@ class AutoEscapeTest extends TestCase
         $this->fenom->setOptions($options);
         $this->assertRender($tpl, $result);
     }
+
+    public function testCycleIsEscaped()
+    {
+        $html = '<b>x</b>';
+        $escaped = '&lt;b&gt;x&lt;/b&gt;';
+        $vars = array('a' => array($html));
+
+        $this->fenom->setOptions(\pbFenom::AUTO_ESCAPE);
+        $this->assertRender('{cycle $a}', $escaped, $vars);
+        $this->assertRender('{cycle $a index=1}', $escaped, $vars);
+        $this->assertRender('{cycle ["<i>", "&"]}{cycle ["<i>", "&"]}', '&lt;i&gt;&lt;i&gt;', $vars);
+        $this->assertRender('{cycle:raw $a}', $html, $vars);
+        $this->assertRender('{autoescape false}{cycle $a}{/autoescape}', $html, $vars);
+
+        $this->fenom->setOptions(0);
+        $this->assertRender('{cycle $a}', $html, $vars);
+        $this->assertRender('{cycle $a index=1}', $html, $vars);
+        $this->assertRender('{cycle:escape $a}', $escaped, $vars);
+        $this->assertRender('{autoescape true}{cycle $a}{/autoescape}', $escaped, $vars);
+    }
+
+    public function testNullIsEscapedWithoutDeprecation()
+    {
+        $this->fenom->setOptions(\pbFenom::AUTO_ESCAPE);
+        $template = $this->fenom->compileCode('[{$n}][{cycle [$n]}]');
+        $errors = $this->collectErrors(function () use ($template) {
+            $this->assertSame('[][]', $template->fetch(array('n' => null)));
+        });
+        $this->assertSame(array(), $errors);
+    }
+
+    public function testArrayIsEscapedLikeUnescapedOutput()
+    {
+        $vars = array('arr' => array(1));
+
+        $this->fenom->setOptions(0);
+        $plain = $this->fenom->compileCode('[{$arr}]');
+        $plainErrors = $this->collectErrors(function () use ($plain, $vars) {
+            $this->assertSame('[Array]', $plain->fetch($vars));
+        });
+
+        $this->fenom->setOptions(\pbFenom::AUTO_ESCAPE);
+        $escaped = $this->fenom->compileCode('[{$arr}]');
+        $escapedErrors = $this->collectErrors(function () use ($escaped, $vars) {
+            $this->assertSame('[Array]', $escaped->fetch($vars));
+        });
+
+        $this->assertSame(array(array(E_WARNING, 'Array to string conversion')), $plainErrors);
+        $this->assertSame($plainErrors, $escapedErrors);
+    }
+
+    /**
+     * Runs the callback and returns the PHP errors it raised as [errno, message] pairs.
+     */
+    private function collectErrors(callable $callback): array
+    {
+        $errors = array();
+        set_error_handler(function ($errno, $message) use (&$errors) {
+            $errors[] = array($errno, $message);
+            return true;
+        });
+        try {
+            $callback();
+        } finally {
+            restore_error_handler();
+        }
+        return $errors;
+    }
 }

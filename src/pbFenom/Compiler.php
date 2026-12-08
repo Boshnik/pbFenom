@@ -950,11 +950,11 @@ class Compiler
             if (empty($p["index"])) {
                 throw new InvalidUsageException("Cycle may contain only index attribute");
             } else {
-                return 'echo ' . __CLASS__ . '::cycle(' . $exp . ', ' . $p["index"] . ')';
+                return $tag->out(__CLASS__ . '::cycle(' . $exp . ', ' . $p["index"] . ')');
             }
         } else {
             $var = $tpl->tmpVar();
-            return 'echo ' . __CLASS__ . '::cycle(' . $exp . ", isset($var) ? ++$var : ($var = 0) )";
+            return $tag->out(__CLASS__ . '::cycle(' . $exp . ", isset($var) ? ++$var : ($var = 0) )");
         }
     }
 

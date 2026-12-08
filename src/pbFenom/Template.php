@@ -575,7 +575,9 @@ class Template extends Render
             $args = strcasecmp(pbFenom::$charset, (string)ini_get('default_charset')) === 0
                 ? ""
                 : ", " . var_export(pbFenom::$charset, true);
-            return "echo htmlspecialchars($data, " . Modifier::HTML_ESCAPE_FLAGS . "$args);";
+            // The cast keeps null quiet (no "Passing null" deprecation) and turns an array
+            // into "Array" with the same warning as unescaped output, instead of a TypeError.
+            return "echo htmlspecialchars((string)($data), " . Modifier::HTML_ESCAPE_FLAGS . "$args);";
         } else {
             return "echo $data;";
         }
