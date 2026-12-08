@@ -224,6 +224,16 @@ Changed
   so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
 - `setCompileId()` refuses an ID longer than 197 bytes (`InvalidArgumentException`): longer
   ones leave no room for the rest of a compiled filename within 255 bytes.
+- `Tokenizer`: `is()`, `isNext()`, `isPrev()`, `get()`, `skipIf()`, `need()` and
+  `hasBackList()` take their extra tokens as a variadic (`$token1, mixed ...$tokens`), and
+  `getNext()`, `skip()`, `getAndNext()` as `mixed ...$tokens`, instead of reading
+  `func_get_args()`. Calls are unchanged (the first token is still required where it was); a
+  subclass that overrides one of them must add the variadic to its signature.
+  `currToken()`, `prevToken()` and `nextToken()` no longer cache the tokens until
+  `next()`/`back()`/`seek()`/`end()`: they read `$tokens` at the cursor, so moving the public
+  `$p` directly is seen at once, and a cursor before the first token (`seek(-1)`, `end()` of an
+  empty tag) reads `null` without an "Undefined array key" warning. `cleanTokenCache()` is kept
+  as a deprecated no-op.
 
 Added
 
@@ -256,6 +266,10 @@ Medians on PHP 8.3.6, before -> after:
 - `|date_format` converts the format in one `preg_replace_callback()` over a constant table
   instead of 25 `preg_replace()` passes: 10 000 calls with `%Y-%m-%d %H:%M:%S`:
   16.5 -> 6.2 ms.
+- `Tokenizer` checks a single expected token inline instead of collecting `func_get_args()`
+  and looping over it, and reads the tokens at the cursor straight from the array instead of
+  caching three of them and clearing the cache on every move. Compiling a template of 820 varied
+  tags: 7.6 -> 6.6 ms; 200 compiles of a small template: 2.65 -> 2.19 ms.
 
 Removed
 

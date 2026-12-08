@@ -177,18 +177,11 @@ class Tokenizer
         'NULL'  => 1
     ];
 
-    private ?array $_next;
-    private ?array $_prev;
-    private ?array $_curr;
-
     /**
      * @param string $query
      */
     public function __construct(string $query)
     {
-        $this->_curr = null;
-        $this->_next = null;
-        $this->_prev = null;
         $tokens  = [-1 => [\T_WHITESPACE, '', '', 1]];
         $_tokens = self::lex($query);
         $line    = 1;
@@ -338,8 +331,7 @@ class Tokenizer
      */
     public function current(): mixed
     {
-        $curr = $this->currToken();
-        return $curr ? $curr[1] : null;
+        return $this->tokens[$this->p][1] ?? null;
     }
 
     /**
@@ -354,12 +346,12 @@ class Tokenizer
             return $this;
         }
         $this->p++;
-        $this->cleanTokenCache();
         return $this;
     }
 
     /**
-     * Check token type. If token type is one of expected types return true. Otherwise return false
+     * Check token type. If token type is one of expected types return true. Otherwise return false.
+     * The public checks test a single expected token inline, the same way, and call this for a list.
      *
      * @param array $expects
      * @param int|string $token
@@ -391,11 +383,12 @@ class Tokenizer
     public function _next(array $tokens): void
     {
         $this->next();
-        if (!$this->currToken()) {
+        $curr = $this->tokens[$this->p] ?? null;
+        if ($curr === null) {
             throw new UnexpectedTokenException($this, $tokens);
         }
         if ($tokens) {
-            if ($this->_valid($tokens, $this->key())) {
+            if ($this->_valid($tokens, $curr[0])) {
                 return;
             }
         } else {
@@ -406,12 +399,14 @@ class Tokenizer
 
     /**
      * Fetch next specified token or throw an exception
+     * @param int|string ...$tokens any of them, or any token if none
      * @return mixed
+     * @throws UnexpectedTokenException
      */
-    public function getNext( /*int|string $token1, int|string $token2, ... */): mixed
+    public function getNext(mixed ...$tokens): mixed
     {
-        $this->_next(func_get_args());
-        return $this->current();
+        $this->_next($tokens);
+        return $this->tokens[$this->p][1];
     }
 
     /**
@@ -420,75 +415,108 @@ class Tokenizer
      */
     public function isNextToken($token): bool
     {
-        $next = $this->nextToken();
+        $next = $this->tokens[$this->p + 1] ?? null;
         return $next && $next[1] == $token;
     }
 
     /**
      * Return token and move pointer
+     * @param int|string ...$tokens what was expected, for the exception only
      * @return mixed
      * @throws UnexpectedTokenException
      */
-    public function getAndNext( /* $token1, ... */): mixed
+    public function getAndNext(mixed ...$tokens): mixed
     {
-        $curr = $this->currToken();
+        $curr = $this->tokens[$this->p] ?? null;
         if ($curr) {
-            $cur = $curr[1];
             $this->next();
-            return $cur;
+            return $curr[1];
         } else {
-            throw new UnexpectedTokenException($this, func_get_args());
+            throw new UnexpectedTokenException($this, $tokens);
         }
     }
 
     /**
      * Check if the next token is one of the specified.
-     * @param $token1
+     * @param int|string $token1 a token or a MACRO_* group
+     * @param int|string ...$tokens more of them
      * @return bool
      */
-    public function isNext($token1 /*, ...*/): bool
+    public function isNext($token1, mixed ...$tokens): bool
     {
-        $next = $this->nextToken();
-        return $next && $this->_valid(func_get_args(), $next[0]);
+        $next = $this->tokens[$this->p + 1] ?? null;
+        if ($next === null) {
+            return false;
+        }
+        if ($tokens) {
+            return $this->_valid([$token1, ...$tokens], $next[0]);
+        }
+        if (is_string($token1) || $token1 < 1000) {
+            return $token1 === $next[0];
+        }
+        return isset(self::$macros[$token1][$next[0]]);
     }
 
     /**
      * Check if the current token is one of the specified.
-     * @param $token1
+     * @param int|string $token1 a token or a MACRO_* group
+     * @param int|string ...$tokens more of them
      * @return bool
      */
-    public function is($token1 /*, ...*/): bool
+    public function is($token1, mixed ...$tokens): bool
     {
-        $curr = $this->currToken();
-        return $curr && $this->_valid(func_get_args(), $curr[0]);
+        $curr = $this->tokens[$this->p] ?? null;
+        if ($curr === null) {
+            return false;
+        }
+        if ($tokens) {
+            return $this->_valid([$token1, ...$tokens], $curr[0]);
+        }
+        if (is_string($token1) || $token1 < 1000) {
+            return $token1 === $curr[0];
+        }
+        return isset(self::$macros[$token1][$curr[0]]);
     }
 
     /**
      * Check if the previous token is one of the specified.
-     * @param $token1
+     * @param int|string $token1 a token or a MACRO_* group
+     * @param int|string ...$tokens more of them
      * @return bool
      */
-    public function isPrev($token1 /*, ...*/): bool
+    public function isPrev($token1, mixed ...$tokens): bool
     {
-        $prev = $this->prevToken();
-        return $prev && $this->_valid(func_get_args(), $prev[0]);
+        $prev = $this->tokens[$this->p - 1] ?? null;
+        if ($prev === null) {
+            return false;
+        }
+        if ($tokens) {
+            return $this->_valid([$token1, ...$tokens], $prev[0]);
+        }
+        if (is_string($token1) || $token1 < 1000) {
+            return $token1 === $prev[0];
+        }
+        return isset(self::$macros[$token1][$prev[0]]);
     }
 
     /**
      * Get specified token
      *
-     * @param int|string $token1
+     * @param int|string $token1 a token or a MACRO_* group
+     * @param int|string ...$tokens more of them
      * @return mixed
-     *@throws UnexpectedTokenException
+     * @throws UnexpectedTokenException
      */
-    public function get(int|string $token1 /*, $token2 ...*/): mixed
+    public function get(int|string $token1, mixed ...$tokens): mixed
     {
-        $curr = $this->currToken();
-        if ($curr && $this->_valid(func_get_args(), $curr[0])) {
+        $curr = $this->tokens[$this->p] ?? null;
+        if ($curr !== null && ($tokens
+                ? $this->_valid([$token1, ...$tokens], $curr[0])
+                : (is_string($token1) || $token1 < 1000 ? $token1 === $curr[0] : isset(self::$macros[$token1][$curr[0]])))
+        ) {
             return $curr[1];
-        } else {
-            throw new UnexpectedTokenException($this, func_get_args());
         }
+        throw new UnexpectedTokenException($this, [$token1, ...$tokens]);
     }
 
     /**
@@ -501,56 +529,58 @@ class Tokenizer
             return $this;
         }
         $this->p--;
-        $this->cleanTokenCache();
         return $this;
     }
 
     /**
-     * @param int|string $token1
+     * Whether the tokens before the cursor are the given ones, nearest first (no MACRO_* groups)
+     * @param int|string $token1 the token before the current one
+     * @param int|string ...$tokens the ones before it
      * @return bool
      */
-    public function hasBackList(int|string $token1 /*, $token2 ...*/): bool
+    public function hasBackList(int|string $token1, mixed ...$tokens): bool
     {
-        $tokens = func_get_args();
-        $c      = $this->p;
-        foreach ($tokens as $token) {
+        $c = $this->p;
+        foreach ([$token1, ...$tokens] as $token) {
             $c--;
-            if ($c < 0 || $this->tokens[$c][0] !== $token) {
+            if ($c < 0 || ($this->tokens[$c][0] ?? null) !== $token) {
                 return false;
             }
         }
         return true;
     }
 
+    /**
+     * The token before the cursor, null if none
+     */
     public function prevToken(): mixed
     {
-        if ($this->_prev) {
-            return $this->_prev;
-        }
-        return $this->_prev = $this->p ? $this->tokens[$this->p - 1] : null;
+        return $this->tokens[$this->p - 1] ?? null;
     }
 
+    /**
+     * The token at the cursor, null past the end (or before the start)
+     */
     public function currToken(): mixed
     {
-        if ($this->_curr !== null) {
-            return $this->_curr;
-        }
-        return $this->_curr = ($this->p <= $this->_max) ? $this->tokens[$this->p] : null;
+        return $this->tokens[$this->p] ?? null;
     }
 
+    /**
+     * The token after the cursor, null if none
+     */
     public function nextToken(): mixed
     {
-        if ($this->_next) {
-            return $this->_next;
-        }
-        return $this->_next = ($this->p + 1 <= $this->_max) ? $this->tokens[$this->p + 1] : null;
+        return $this->tokens[$this->p + 1] ?? null;
     }
 
+    /**
+     * Does nothing: the tokens at the cursor are no longer cached, they are read from $tokens.
+     * Kept for subclasses that called it.
+     * @deprecated 1.3.0
+     */
     protected function cleanTokenCache(): void
     {
-        $this->_prev = null;
-        $this->_curr = null;
-        $this->_next = null;
     }
 
     public function count(): int
@@ -564,8 +594,7 @@ class Tokenizer
      */
     public function key(): mixed
     {
-        $curr = $this->currToken();
-        return $curr ? $curr[0] : null;
+        return $this->tokens[$this->p][0] ?? null;
     }
 
     /**
@@ -575,7 +604,7 @@ class Tokenizer
      */
     public function valid(): bool
     {
-        return (bool)$this->currToken();
+        return isset($this->tokens[$this->p]);
     }
 
     /**
@@ -600,35 +629,46 @@ class Tokenizer
     /**
      * Skip specific token or throw an exception
      *
-     * @throws UnexpectedTokenException
+     * @param int|string ...$tokens any of them, or any token if none
      * @return static
+     * @throws UnexpectedTokenException
      */
-    public function skip( /*$token1, $token2, ...*/): static
+    public function skip(mixed ...$tokens): static
     {
-        if (func_num_args()) {
-            $curr = $this->currToken();
-            if ($curr && $this->_valid(func_get_args(), $curr[0])) {
-                $this->next();
-                return $this;
-            } else {
-                throw new UnexpectedTokenException($this, func_get_args());
-            }
-        } else {
+        if (!$tokens) {
             $this->next();
             return $this;
         }
+        $curr = $this->tokens[$this->p] ?? null;
+        if ($curr !== null) {
+            if (isset($tokens[1])) {
+                $valid = $this->_valid($tokens, $curr[0]);
+            } else {
+                $token1 = $tokens[0];
+                $valid  = is_string($token1) || $token1 < 1000 ? $token1 === $curr[0] : isset(self::$macros[$token1][$curr[0]]);
+            }
+            if ($valid) {
+                $this->next();
+                return $this;
+            }
+        }
+        throw new UnexpectedTokenException($this, $tokens);
     }
 
     /**
      * Skip specific token or do nothing
      *
-     * @param int|string $token1
+     * @param int|string $token1 a token or a MACRO_* group
+     * @param int|string ...$tokens more of them
      * @return static
      */
-    public function skipIf(int|string $token1 /*, $token2, ...*/): static
+    public function skipIf(int|string $token1, mixed ...$tokens): static
     {
-        $curr = $this->currToken();
-        if ($curr && $this->_valid(func_get_args(), $curr[0])) {
+        $curr = $this->tokens[$this->p] ?? null;
+        if ($curr !== null && ($tokens
+                ? $this->_valid([$token1, ...$tokens], $curr[0])
+                : (is_string($token1) || $token1 < 1000 ? $token1 === $curr[0] : isset(self::$macros[$token1][$curr[0]])))
+        ) {
             $this->next();
         }
         return $this;
@@ -637,18 +677,21 @@ class Tokenizer
     /**
      * Check current token's type
      *
-     * @param int|string $token1
+     * @param int|string $token1 a token or a MACRO_* group
+     * @param int|string ...$tokens more of them
      * @return static
      * @throws UnexpectedTokenException
      */
-    public function need(int|string $token1 /*, $token2, ...*/): static
+    public function need(int|string $token1, mixed ...$tokens): static
     {
-        $curr = $this->currToken();
-        if ($curr && $this->_valid(func_get_args(), $curr[0])) {
+        $curr = $this->tokens[$this->p] ?? null;
+        if ($curr !== null && ($tokens
+                ? $this->_valid([$token1, ...$tokens], $curr[0])
+                : (is_string($token1) || $token1 < 1000 ? $token1 === $curr[0] : isset(self::$macros[$token1][$curr[0]])))
+        ) {
             return $this;
-        } else {
-            throw new UnexpectedTokenException($this, func_get_args());
         }
+        throw new UnexpectedTokenException($this, [$token1, ...$tokens]);
     }
 
     /**
@@ -733,7 +776,6 @@ class Tokenizer
     public function end(): static
     {
         $this->p = $this->_max;
-        $this->cleanTokenCache();
         return $this;
     }
 
@@ -743,8 +785,7 @@ class Tokenizer
      */
     public function getLine(): mixed
     {
-        $curr = $this->currToken();
-        return $curr ? $curr[3] : $this->_last_no;
+        return $this->tokens[$this->p][3] ?? $this->_last_no;
     }
 
     /**
@@ -753,14 +794,13 @@ class Tokenizer
      */
     public function isWhiteSpaced(): bool
     {
-        $prev = $this->prevToken();
+        $prev = $this->tokens[$this->p - 1] ?? null;
         return $prev && $prev[2];
     }
 
     public function getWhitespace()
     {
-        $curr = $this->currToken();
-        return $curr ? $curr[2] : false;
+        return $this->tokens[$this->p][2] ?? false;
     }
 
     /**
@@ -771,7 +811,6 @@ class Tokenizer
     public function seek(int $p): static
     {
         $this->p = $p;
-        $this->cleanTokenCache();
         return $this;
     }
 }
