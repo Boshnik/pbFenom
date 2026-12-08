@@ -246,6 +246,7 @@ class Tag extends \ArrayObject
         while (count($this->_body) > $this->_offset) {
             $content = array_pop($this->_body) . $content;
         }
+        $this->tpl->trackBodySize(-strlen($content));
         return $content;
     }
 
@@ -256,9 +257,11 @@ class Tag extends \ArrayObject
      */
     public function replaceContent($new_content)
     {
+        $removed = 0;
         while (count($this->_body) > $this->_offset) {
-            array_pop($this->_body);
+            $removed += strlen(array_pop($this->_body));
         }
+        $this->tpl->trackBodySize(strlen($new_content) - $removed);
         $this->_body[] = $new_content;
     }
 

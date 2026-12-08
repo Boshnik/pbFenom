@@ -51,6 +51,7 @@ class Compiler
                     $inc = $tpl->getStorage()->getRawTemplate($tpl);
                     $inc->load($name, true);
                     $tpl->addDepend($inc);
+                    $tpl->checkBodySize(strlen($inc->getBody()));
                     $var = $tpl->tmpVar();
                     [$pre, $vars, $post] = self::includeScope($tpl, $p);
                     if ($vars !== '$var') {
@@ -129,7 +130,9 @@ class Compiler
         }
         $inc = $tpl->getStorage()->compile($name, false);
         $tpl->addDepend($inc);
-        return '?>' . $inc->getBody() . '<?php';
+        $body = $inc->getBody();
+        $tpl->checkBodySize(strlen($body));
+        return '?>' . $body . '<?php';
     }
 
 
@@ -1103,7 +1106,9 @@ class Compiler
         } else {
             $alias = "";
         }
-        $donor = $tpl->getStorage()->getRawTemplate()->load($name, true);
+        // through compile(), not getRawTemplate()->load(): its nesting counter turns a
+        // cyclic or self {import} into a CompileException instead of a stack overflow
+        $donor = $tpl->getStorage()->compile($name, false);
         if ($donor->macros) {
             foreach ($donor->macros as $name => $macro) {
                 if ($p = strpos($name, ".")) {
@@ -1185,6 +1190,9 @@ class Compiler
             $scope["macro"]["recursive"] = true;
         }
         $scope["macro"]["body"]             = $scope->cutContent();
+        // the body leaves the template's body but stays in memory, inlined at every call:
+        // keep it in the size count, or copies of one big macro would add up unchecked
+        $scope->tpl->trackBodySize(strlen($scope["macro"]["body"]));
         $scope->tpl->macros[$scope["name"]] = $scope["macro"];
     }
 

@@ -238,8 +238,9 @@ code does, and the other flags do not look inside it.
 * **Time and memory.** There is no protection against denial of service:
   `{for $i = 1 to=1000000000}`, nested loops and huge strings run until
   `max_execution_time` or `memory_limit` stops them. The [recursion limit](#recursion-limit)
-  only stops infinite `{include}` / `{macro}` recursion. Use PHP limits or a separate
-  process.
+  only stops infinite `{include}` / `{insert}` / `{import}` / `{macro}` recursion, and the
+  compiled size limit there only stops a template that compiles to too much code (a
+  "macro bomb"), not what it does at render time. Use PHP limits or a separate process.
 * **Output escaping.** The sandbox does not turn on `auto_escape`.
 
 ### About eval()
@@ -259,19 +260,31 @@ Note that neither of those two modes can benefit from opcache: there is no file 
 
 ### Recursion limit
 
-Cyclic `{include}`, `{insert}` and `{extends}`, and runaway `{macro}` recursion, abort
-with an ordinary exception instead of exhausting the PHP stack or memory.
+Cyclic `{include}`, `{insert}`, `{import}` and `{extends}`, and runaway `{macro}` recursion,
+abort with an ordinary exception instead of exhausting the PHP stack or memory.
 
 ```php
-pbFenom::$max_template_depth = 32;      // templates, a static property: may be changed
-pbFenom::MAX_MACRO_RECURSIVE;           // macros, a class constant: 32
+pbFenom::$max_template_depth = 32;          // templates, a static property: may be changed
+pbFenom::MAX_MACRO_RECURSIVE;               // macros, a class constant: 32
+pbFenom::$max_compiled_size  = 2_097_152;   // compiled code per template, bytes; 0 = no limit
 ```
 
-A cyclic `{insert}` or `{extends}` is caught while compiling and throws
+A cyclic `{insert}`, `{import}` or `{extends}` is caught while compiling and throws
 `pbFenom\Error\CompileException`; a cyclic `{include}` and a runaway macro are caught while
 rendering and throw `pbFenom\Error\TemplateException`. The limit counts nesting, not
 cycles, so legitimate nesting deeper than `$max_template_depth` is refused too: raise the
 property if your templates need it.
+
+A non-recursive macro is pasted into the compiled template at every call, so a few hundred
+bytes of macros calling macros (8 levels of 10 calls each) would compile to gigabytes.
+`$max_compiled_size` caps the compiled code one template holds while it is compiled: its
+text, the code of its tags, the macros it defines (a macro definition counts once, and
+again at every call) and whatever `{insert}` or `{include}` under `force_include` pastes
+in. A template over the limit throws `pbFenom\Error\CompileException` ("Compiled template
+exceeds maximum size") naming the template and line, before the code is built and before
+anything is written to the compile directory. Every template is counted on its own: an
+included or inserted template has a limit of its own. Raise the property for unusually
+large templates, or set it to `0` to switch the check off.
 
 ### Charset
 

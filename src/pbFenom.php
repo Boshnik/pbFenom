@@ -88,6 +88,14 @@ class pbFenom
      */
     public static int $max_template_depth = 32;
 
+    /**
+     * @var int maximum size in bytes of the compiled code a template may hold while it is
+     * compiled: its body plus the bodies of the macros it defines; 0 disables the limit.
+     * A non-recursive {macro} is inlined at every call, so a few hundred bytes of nested
+     * macros used to grow to gigabytes and exhaust memory, under the sandbox too.
+     */
+    public static int $max_compiled_size = 2_097_152;
+
     const ACCESSOR_CUSTOM   = null;
     const ACCESSOR_VAR      = 'pbFenom\Accessor::parserVar';
     const ACCESSOR_CALL     = 'pbFenom\Accessor::parserCall';
@@ -1599,7 +1607,7 @@ class pbFenom
         if ($this->_compile_depth >= self::$max_template_depth) {
             throw new CompileException(
                 "Template nesting is too deep (" . self::$max_template_depth . "), probably a cyclic "
-                . "{insert} at " . var_export($tpl, true)
+                . "{insert} or {import} at " . var_export($tpl, true)
             );
         }
         $this->_compile_depth++;

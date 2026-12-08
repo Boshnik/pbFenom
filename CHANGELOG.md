@@ -25,6 +25,21 @@ Security
   constant not found") and `{$.php.constant(…)}` is a `SecurityException`. **Breaking** for
   templates that relied on it: call `$fenom->addAllowedFunctions(['constant'])` to get it
   back.
+- Compile-time denial of service. A non-recursive `{macro}` is pasted into the compiled
+  template at every call, so a few hundred bytes of macros calling macros grew without
+  bound: 8 levels of 10 calls each wanted more than a gigabyte and killed PHP with
+  "Allowed memory size exhausted", under the `sandbox` preset too. The new
+  `pbFenom::$max_compiled_size` (2 MB by default, `0` = no limit) caps the compiled code a
+  template holds while it is compiled — its body, the macros it defines, what `{insert}` and
+  an `{include}` under `force_include` paste in. Over it the template is a
+  `CompileException` ("Compiled template exceeds maximum size", with the template and line),
+  raised before the code is built and before anything is written to disk; the 8 × 10 case
+  now fails in about 15 ms. **Breaking** for templates that really compile to more than
+  2 MB: raise the property.
+- `{import}` loaded its donor around `pbFenom::compile()` and its nesting counter, so a
+  cyclic (`a.tpl` → `b.tpl` → `a.tpl`) or self `{import}` ended in "Maximum call stack size
+  reached", a fatal error nothing can catch. It now aborts at `pbFenom::$max_template_depth`
+  with a `CompileException` ("Template nesting is too deep"), like a cyclic `{insert}`.
 
 Changed
 
@@ -38,6 +53,7 @@ Added
   through `addAllowedFunctions()`), and `getAllowedFunctions()` returns it sorted. A name that is
   not a string is an `\InvalidArgumentException`. Every change is part of the cache signature,
   so instances with different lists do not share compiled templates.
+- `pbFenom::$max_compiled_size`, see Security above.
 
 ## pbFenom 1.2.0 (2026-12-08)
 

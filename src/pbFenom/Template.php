@@ -108,6 +108,14 @@ class Template extends Render
      * @var string[]
      */
     private array $_body = [];
+    /**
+     * Bytes of compiled code the template holds while it is parsed: the chunks of
+     * $_body plus the bodies of the macros defined so far, checked against
+     * pbFenom::$max_compiled_size. Kept as a running total (appends add, Tag::cutContent()
+     * and Tag::replaceContent() subtract what they take out) so no check has to measure
+     * the body.
+     */
+    private int $_body_bytes = 0;
     private int $_compile_stage = 0;
 
     /**
@@ -464,6 +472,7 @@ class Template extends Render
             }
             $text = str_replace("> <", "><", $stripped ?? $flat);
         }
+        $this->_growBody(strlen($text));
         $this->_body[] = $text;
     }
 
@@ -483,11 +492,61 @@ class Template extends Render
                 // `*/` anywhere in the tag source would close this comment early and turn
                 // the remainder of the tag into executable PHP, regardless of any DENY_* option
                 $comment = str_replace('*/', '*\\/', "{$this->_name}:{$this->_line}: {$source}");
-                $this->_body[] = "<?php\n/* {$comment} */\n $code ?>";
+                $chunk   = "<?php\n/* {$comment} */\n $code ?>";
             } else {
-                $this->_body[] = "<?php\n $code ?>";
+                $chunk = "<?php\n $code ?>";
             }
+            $this->_growBody(strlen($chunk));
+            $this->_body[] = $chunk;
         }
+    }
+
+    /**
+     * Refuse to grow the compiled code by $bytes more when that would exceed
+     * pbFenom::$max_compiled_size. Called before something big is built: an inlined
+     * macro, {insert}, an {include} under FORCE_INCLUDE.
+     *
+     * @throws InvalidUsageException
+     */
+    public function checkBodySize(int $bytes): void
+    {
+        $limit = \pbFenom::$max_compiled_size;
+        if ($limit > 0 && $bytes > 0 && $this->_body_bytes + $bytes > $limit) {
+            throw new InvalidUsageException(
+                "Compiled template exceeds maximum size (" . ($this->_body_bytes + $bytes)
+                . " bytes, pbFenom::\$max_compiled_size is $limit)"
+            );
+        }
+    }
+
+    /**
+     * Account for compiled code added to (positive $bytes) or taken out of the body other
+     * than through the template's own appends: Tag::cutContent(), Tag::replaceContent()
+     * and a macro definition kept after {/macro}.
+     *
+     * @internal
+     * @throws InvalidUsageException when the compiled code would exceed pbFenom::$max_compiled_size
+     */
+    public function trackBodySize(int $bytes): void
+    {
+        $this->checkBodySize($bytes);
+        $this->_body_bytes += $bytes;
+    }
+
+    /**
+     * checkBodySize() for an append: compile() calls it outside parseTag(), so the error
+     * names the template and line itself.
+     *
+     * @throws CompileException
+     */
+    private function _growBody(int $bytes): void
+    {
+        try {
+            $this->checkBodySize($bytes);
+        } catch (InvalidUsageException $e) {
+            throw new CompileException($e->getMessage() . " in {$this->_name} line {$this->_line}", 0, E_ERROR, $this->_name, $this->_line, $e);
+        }
+        $this->_body_bytes += $bytes;
     }
 
     /**
@@ -680,6 +739,7 @@ class Template extends Render
         $parent->ext_stack = $this->ext_stack;
         $parent->compile();
         $this->_body = $parent->_body;
+        $this->_body_bytes = $parent->_body_bytes;
         $this->_src  = $parent->_src;
         $this->addDepend($parent);
         return $parent;
@@ -1776,6 +1836,8 @@ class Template extends Render
             // double-quoted PHP literal unescaped
             return '$tpl->callMacro(' . var_export($name, true) . ', ' . Compiler::toArray($args) . ');';
         } else {
+            // the body is pasted in whole at every call: refuse before building the copy
+            $this->checkBodySize(strlen($macro["body"]));
             $vars = $this->tmpVar();
             return $vars . ' = $var; $var = ' . Compiler::toArray($args) . ';' . PHP_EOL . '?>' .
             $macro["body"] . '<?php' . PHP_EOL . '$var = ' . $vars . '; unset(' . $vars . ');';
