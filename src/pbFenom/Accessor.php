@@ -99,15 +99,30 @@ class Accessor {
     }
 
     /**
+     * Properties of {$.tpl}: lower-cased name => Render getter. Metadata only.
+     * Any Render::get*() used to be reachable, so {$.tpl.storage} handed out the engine
+     * (`{do $.tpl.storage->setOptions(0)}` switched every restriction off) and
+     * {$.tpl.provider} the template provider.
+     */
+    const TPL_PROPERTIES = array(
+        'name'     => 'getName',
+        'basename' => 'getBaseName',
+        'scm'      => 'getScm',
+        'options'  => 'getOptions',
+        'time'     => 'getTime',
+        'depends'  => 'getDepends',
+    );
+
+    /**
      * Accessor for template information
      * @param Tokenizer $tokens
      * @return string
      */
     public static function tpl(Tokenizer $tokens): string
     {
-        $method = $tokens->skip('.')->need(T_STRING)->getAndNext();
-        if(method_exists('pbFenom\Render', 'get'.$method)) {
-            return '$tpl->get'.ucfirst($method).'()';
+        $property = strtolower($tokens->skip('.')->need(T_STRING)->getAndNext());
+        if (isset(self::TPL_PROPERTIES[$property])) {
+            return '$tpl->' . self::TPL_PROPERTIES[$property] . '()';
         } else {
             throw new UnexpectedTokenException($tokens->back());
         }

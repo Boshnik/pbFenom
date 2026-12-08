@@ -160,7 +160,7 @@ Under the sandbox a template cannot:
 * call PHP functions outside the allowed list (`{phpversion()}` fails as an unknown
   function); extend the list with `addAllowedFunctions()`;
 * call a method on any object, wherever the chain starts: `{$user->delete()}`,
-  `{make()->run()}`, `{$.tpl.storage->setOptions(0)}`;
+  `{make()->run()}`, `{$.app->run()}` (an accessor the host registered);
 * call static methods (`{App::boot()}`) or reach PHP through `{$.php}` / `{$.call}`;
 * use any `{$.…}` accessor except those whitelisted with `allowAccessors()`.
 
@@ -200,16 +200,17 @@ What a whitelisted built-in accessor gives the template:
 | Accessor | Exposes |
 | -------- | ------- |
 | `block`, `version` | whether a block is defined; the pbFenom version. Harmless. |
-| `tpl` | name, base name, scheme, modification time and options of the current template, plus the engine and provider objects (`$.tpl.storage`, `$.tpl.provider`). |
+| `tpl` | metadata of the current template: `name`, `basename`, `scm`, `options`, `time`, `depends`. Harmless. Nothing else compiles: since 1.3.0 `$.tpl.storage` (the engine), `$.tpl.provider` and every other property are a `CompileException` in every mode, sandbox or not. |
 | `const` | the value of any constant, class constants included. |
 | `get`, `post`, `request`, `cookie`, `files`, `session`, `server`, `env`, `globals` | read access to the superglobal: secrets in `$_SERVER` / `$_ENV`, session data, every global variable. |
 | `fetch` | any template the provider serves, by a name computed at render time. It is compiled under the same options, sandbox included — the reach of `{include}`. |
 | `php`, `call` | nothing while `disable_php_calls` is on. |
 
-**Do not lift `disable_methods` while `tpl`, `globals`, `session` or another accessor
-that can return an object is whitelisted.** `$.tpl.storage` is the engine itself:
-with methods allowed, `{set $x = $.tpl.storage->setOptions(0)}` switches the sandbox off
-for everything compiled after it.
+**Do not lift `disable_methods` while `globals`, `session` or another accessor that can
+return an object is whitelisted:** with methods allowed, the template calls any public
+method of whatever object it reaches through them. Before 1.3.0 `$.tpl.storage` handed out
+the engine itself, and `{set $x = $.tpl.storage->setOptions(0)}` switched the sandbox off
+for everything compiled after it; `$.tpl` now hands out no object at all.
 
 Accessors the host registers with `addAccessor()`, `addAccessorSmart()` or
 `addAccessorCallback()` run host code; whitelisting one gives the template whatever that

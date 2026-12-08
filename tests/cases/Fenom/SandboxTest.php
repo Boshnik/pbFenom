@@ -192,7 +192,92 @@ class SandboxTest extends TestCase
     {
         $this->sandboxed(array('tpl'));
         $this->assertSame('sandbox.tpl', $this->fenom->compileCode('{$.tpl.name}', 'sandbox.tpl')->fetch(array()));
-        $this->compileError('{$.tpl.storage->setOptions(0)}', 'Forbidden to call methods');
+        // refused at the property name now, before DENY_METHODS gets a say
+        $this->compileError('{$.tpl.storage->setOptions(0)}', "Unexpected token 'storage'", CompileException::class);
+        $this->compileError('{$.tpl.provider}', "Unexpected token 'provider'", CompileException::class);
+    }
+
+    /* ------------------------------------------- $.tpl hands out metadata only */
+
+    /**
+     * Modes in which {$.tpl} compiles at all: no options, the RCE setup (php calls and
+     * native functions off, methods on), and the sandbox with `tpl` whitelisted.
+     */
+    public static function providerTplModes(): array
+    {
+        return array(
+            'no options'                 => array(0, array()),
+            'php calls and native funcs' => array(pbFenom::DENY_PHP_CALLS | pbFenom::DENY_NATIVE_FUNCS, array()),
+            'sandbox, tpl allowed'       => array(pbFenom::SANDBOX, array('tpl')),
+            'sandbox, all built-ins'     => array(pbFenom::SANDBOX, self::BUILTIN_ACCESSORS),
+        );
+    }
+
+    private function tplMode(int $options, array $allowed): void
+    {
+        $this->fenom->setOptions($options);
+        if ($allowed) {
+            $this->fenom->allowAccessors($allowed);
+        }
+    }
+
+    /**
+     * @dataProvider providerTplModes
+     */
+    public function testTplAccessorExposesMetadata(int $options, array $allowed)
+    {
+        $this->tplMode($options, $allowed);
+        $this->tpl('sandbox_meta.tpl', '{$.tpl.name}|{$.tpl.basename}|{$.tpl.baseName}|{$.tpl.scm}|'
+            . '{$.tpl.options}|{$.tpl.time}|{$.tpl.depends|length}|{$.tpl.NAME}'
+            . '{foreach $.tpl.depends as $list}{foreach $list as $name => $time}|{$name}{/foreach}{/foreach}');
+        $tpl = $this->fenom->getTemplate('sandbox_meta.tpl');
+        $expected = implode('|', array(
+            $tpl->getName(), $tpl->getBaseName(), $tpl->getBaseName(), (string)$tpl->getScm(),
+            $tpl->getOptions(), $tpl->getTime(), count($tpl->getDepends()), $tpl->getName(), 'sandbox_meta.tpl',
+        ));
+        $this->assertSame($expected, $tpl->fetch(array()));
+        $this->assertStringStartsWith('sandbox_meta.tpl|sandbox_meta.tpl|sandbox_meta.tpl||', $expected);
+        $this->assertGreaterThan(0, $tpl->getTime());
+    }
+
+    public static function providerTplRefused(): array
+    {
+        $codes = array(
+            'storage'               => array('{$.tpl.storage}', 'storage'),
+            'storage, other case'   => array('{$.tpl.Storage}', 'Storage'),
+            'provider'              => array('{$.tpl.provider}', 'provider'),
+            'macro'                 => array('{$.tpl.macro}', 'macro'),
+            'iterator'              => array('{$.tpl.iterator}', 'iterator'),
+            'flags'                 => array('{$.tpl.flags}', 'flags'),
+            'arrayCopy'             => array('{$.tpl.arrayCopy}', 'arrayCopy'),
+            'iteratorClass'         => array('{$.tpl.iteratorClass}', 'iteratorClass'),
+            'unknown'               => array('{$.tpl.nope}', 'nope'),
+            'storage method'        => array('{$.tpl.storage->setOptions(0)}', 'storage'),
+            'provider method'       => array('{$.tpl.provider->clean()}', 'provider'),
+            'inside set'            => array('{set $s = $.tpl.storage}{$s->getOptions()}', 'storage'),
+            'storage rce'           => array('{do $.tpl.storage->setOptions(0)}'
+                . '{$.tpl.storage->compileCode("{strrev(\'PWNED\')}")->fetch([])}', 'storage'),
+        );
+        $out = array();
+        foreach (self::providerTplModes() as $mode => [$options, $allowed]) {
+            foreach ($codes as $label => [$code, $token]) {
+                $out["$label, $mode"] = array($code, $token, $options, $allowed);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * {$.tpl.storage} handed out the engine itself: with methods allowed,
+     * `{do $.tpl.storage->setOptions(0)}` switched every restriction off (RCE), and
+     * {$.tpl.provider} handed out the template provider.
+     *
+     * @dataProvider providerTplRefused
+     */
+    public function testTplAccessorRefusesEverythingElse(string $code, string $token, int $options, array $allowed)
+    {
+        $this->tplMode($options, $allowed);
+        $this->compileError($code, "Unexpected token '$token'", CompileException::class);
     }
 
     public function testTemplateFetchedByWhitelistedAccessorIsSandboxed()
@@ -366,13 +451,15 @@ class SandboxTest extends TestCase
             'inside set'           => '{set $z = mk()->run()}{$z}',
             'inside if'            => '{if mk()->run()}y{/if}',
             'variable'             => '{$o->run()}',
-            'accessor result'      => '{$.tpl.storage->getOptions()}',
+            'accessor result'      => '{$.probe->run()}',
+            'accessor property'    => '{$.probe->prop->run()}',
         );
         $out = array();
         foreach (self::providerWhitelists() as $wl => [$allowed]) {
             foreach ($chains as $label => $code) {
-                $message = ($code[2] === '.' && !$allowed) ? 'Accessor $.tpl is disabled' : 'Forbidden to call methods';
-                $out["$label, $wl"] = array($code, $allowed, $message);
+                $accessor = str_starts_with($code, '{$.');
+                $message = ($accessor && !$allowed) ? 'Accessor $.probe is disabled' : 'Forbidden to call methods';
+                $out["$label, $wl"] = array($code, ($accessor && $allowed) ? array_merge($allowed, array('probe')) : $allowed, $message);
             }
             $out["static method, $wl"] = array('{pbFenom\SandboxProbe::make()->run()}', $allowed, 'Static methods are disabled');
         }
@@ -384,8 +471,27 @@ class SandboxTest extends TestCase
      */
     public function testMethodChains(string $code, array $allowed, string $message)
     {
+        $this->addProbeAccessor();
         $this->sandboxed($allowed);
         $this->compileError($code, $message);
+    }
+
+    /**
+     * {$.tpl} hands out no object any more, so the "accessor → method" chain is pinned
+     * through a custom accessor whose value is an object.
+     */
+    private function addProbeAccessor(): void
+    {
+        $this->fenom->addAccessorSmart('probe', '\\' . SandboxProbe::class . '::make()', pbFenom::ACCESSOR_VAR);
+    }
+
+    /**
+     * The control for the chains above: the probe does reach methods once they are allowed.
+     */
+    public function testProbeAccessorReachesMethodsWhenAllowed()
+    {
+        $this->addProbeAccessor();
+        $this->assertSame('run|run', $this->fenom->compileCode('{$.probe->run()}|{$.probe->prop->run()}', 'sandbox.tpl')->fetch(array()));
     }
 }
 

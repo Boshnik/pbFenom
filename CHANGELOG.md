@@ -1,5 +1,27 @@
 Changelog
 =========
+## pbFenom 1.3.0 (unreleased)
+
+Security
+
+- `{$.tpl}` exposes template metadata only: `name`, `basename`, `scm`, `options`, `time`
+  and `depends` (case-insensitive, so `{$.tpl.baseName}` still works). It used to reach
+  any `Render::get*()` method, so `{$.tpl.storage}` handed out the engine itself and
+  `{$.tpl.provider}` the template provider, also under the `sandbox` preset with `tpl`
+  whitelisted. With `disable_php_calls` and `disable_native_funcs` on but methods allowed,
+  `{do $.tpl.storage->setOptions(0)}{$.tpl.storage->compileCode("{strrev('PWNED')}")->fetch([])}`
+  switched every restriction off and ran arbitrary PHP. `{$.tpl.storage}`,
+  `{$.tpl.provider}`, `{$.tpl.macro}`, the `\ArrayObject` getters (`iterator`, `flags`,
+  `arrayCopy`, `iteratorClass`) and any other name are now a `CompileException`
+  ("Unexpected token") in every mode. **Breaking** for templates that used
+  `$.tpl.storage` or `$.tpl.provider`; register a custom accessor if a template really
+  needs an object.
+
+Changed
+
+- `pbFenom::CACHE_FORMAT` is 4: templates compiled by an earlier version are recompiled,
+  so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
+
 ## pbFenom 1.2.0 (2026-12-08)
 
 Security
