@@ -22,8 +22,8 @@ class FunctionsApiTest extends TestCase
         parent::setUp();
         $this->sandbox = sys_get_temp_dir() . '/pbfenom_universal_' . getmypid();
         Provider::rm($this->sandbox);
-        @mkdir($this->sandbox . '/tpl', 0777, true);
-        @mkdir($this->sandbox . '/cache', 0777, true);
+        @mkdir($this->sandbox . '/tpl', 0700, true);
+        @mkdir($this->sandbox . '/cache', 0700, true);
     }
 
     public function tearDown(): void

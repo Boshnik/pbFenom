@@ -17,8 +17,8 @@ class HardeningTest extends TestCase
         parent::setUp();
         $this->sandbox = sys_get_temp_dir() . '/pbfenom_hardening_' . getmypid();
         Provider::clean($this->sandbox);
-        @mkdir($this->sandbox . '/tpl', 0777, true);
-        @mkdir($this->sandbox . '/cache', 0777, true);
+        @mkdir($this->sandbox . '/tpl', 0700, true);
+        @mkdir($this->sandbox . '/cache', 0700, true);
     }
 
     public function tearDown(): void
@@ -35,7 +35,7 @@ class HardeningTest extends TestCase
      */
     public function testSiblingDirectoryWithSharedPrefixIsRejected()
     {
-        @mkdir($this->sandbox . '/tpl_evil', 0777, true);
+        @mkdir($this->sandbox . '/tpl_evil', 0700, true);
         file_put_contents($this->sandbox . '/tpl_evil/pwn.tpl', 'OUTSIDE');
         file_put_contents($this->sandbox . '/tpl/ok.tpl', 'INSIDE');
 

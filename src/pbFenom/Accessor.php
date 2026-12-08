@@ -161,11 +161,7 @@ class Accessor {
 
         $fullConstName = implode('\\', $parts);
         if (defined($fullConstName)) {
-            $result = '(defined(' . var_export($fullConstName, true) . ') ? constant(' . var_export($fullConstName, true) . ') : "")';
-            if ($tokens->is('.')) {
-                return $tpl->parseChain($tokens, $result);
-            }
-            return $result;
+            return '(defined(' . var_export($fullConstName, true) . ') ? constant(' . var_export($fullConstName, true) . ') : "")';
         }
 
         $baseName = array_shift($parts);

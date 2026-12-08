@@ -215,7 +215,7 @@ class Tokenizer
                         ];
                         $i++;
                     }
-                    if (isset($parts[$k], $parts[$k+1])) {
+                    if (isset($parts[$k + 1])) {
                         $tokens[] = [
                             "\\",
                             "\\",
@@ -328,6 +328,7 @@ class Tokenizer
      *
      * @link http://php.net/manual/en/iterator.current.php
      * @return mixed Can return any type.
+     * @phpstan-impure
      */
     public function current(): mixed
     {
@@ -339,6 +340,7 @@ class Tokenizer
      *
      * @link http://php.net/manual/en/iterator.next.php
      * @return static
+     * @phpstan-impure
      */
     public function next(): static
     {
@@ -379,6 +381,7 @@ class Tokenizer
      * @param array $tokens
      * @return void
      * @throws UnexpectedTokenException
+     * @phpstan-impure
      */
     public function _next(array $tokens): void
     {
@@ -402,6 +405,7 @@ class Tokenizer
      * @param int|string ...$tokens any of them, or any token if none
      * @return mixed
      * @throws UnexpectedTokenException
+     * @phpstan-impure
      */
     public function getNext(mixed ...$tokens): mixed
     {
@@ -412,6 +416,7 @@ class Tokenizer
     /**
      * @param $token
      * @return bool
+     * @phpstan-impure
      */
     public function isNextToken($token): bool
     {
@@ -424,6 +429,7 @@ class Tokenizer
      * @param int|string ...$tokens what was expected, for the exception only
      * @return mixed
      * @throws UnexpectedTokenException
+     * @phpstan-impure
      */
     public function getAndNext(mixed ...$tokens): mixed
     {
@@ -441,6 +447,7 @@ class Tokenizer
      * @param int|string $token1 a token or a MACRO_* group
      * @param int|string ...$tokens more of them
      * @return bool
+     * @phpstan-impure
      */
     public function isNext($token1, mixed ...$tokens): bool
     {
@@ -462,6 +469,7 @@ class Tokenizer
      * @param int|string $token1 a token or a MACRO_* group
      * @param int|string ...$tokens more of them
      * @return bool
+     * @phpstan-impure
      */
     public function is($token1, mixed ...$tokens): bool
     {
@@ -483,6 +491,7 @@ class Tokenizer
      * @param int|string $token1 a token or a MACRO_* group
      * @param int|string ...$tokens more of them
      * @return bool
+     * @phpstan-impure
      */
     public function isPrev($token1, mixed ...$tokens): bool
     {
@@ -506,6 +515,7 @@ class Tokenizer
      * @param int|string ...$tokens more of them
      * @return mixed
      * @throws UnexpectedTokenException
+     * @phpstan-impure
      */
     public function get(int|string $token1, mixed ...$tokens): mixed
     {
@@ -522,6 +532,7 @@ class Tokenizer
     /**
      * Step back
      * @return static
+     * @phpstan-impure
      */
     public function back(): static
     {
@@ -537,6 +548,7 @@ class Tokenizer
      * @param int|string $token1 the token before the current one
      * @param int|string ...$tokens the ones before it
      * @return bool
+     * @phpstan-impure
      */
     public function hasBackList(int|string $token1, mixed ...$tokens): bool
     {
@@ -552,6 +564,7 @@ class Tokenizer
 
     /**
      * The token before the cursor, null if none
+     * @phpstan-impure
      */
     public function prevToken(): mixed
     {
@@ -560,6 +573,7 @@ class Tokenizer
 
     /**
      * The token at the cursor, null past the end (or before the start)
+     * @phpstan-impure
      */
     public function currToken(): mixed
     {
@@ -568,6 +582,7 @@ class Tokenizer
 
     /**
      * The token after the cursor, null if none
+     * @phpstan-impure
      */
     public function nextToken(): mixed
     {
@@ -591,6 +606,7 @@ class Tokenizer
     /**
      * Return the key of the current element
      * @return mixed scalar on success, or null on failure.
+     * @phpstan-impure
      */
     public function key(): mixed
     {
@@ -601,6 +617,7 @@ class Tokenizer
      * Checks if current position is valid
      * @return boolean The return value will be casted to boolean and then evaluated.
      *       Returns true on success or false on failure.
+     * @phpstan-impure
      */
     public function valid(): bool
     {
@@ -632,6 +649,7 @@ class Tokenizer
      * @param int|string ...$tokens any of them, or any token if none
      * @return static
      * @throws UnexpectedTokenException
+     * @phpstan-impure
      */
     public function skip(mixed ...$tokens): static
     {
@@ -661,6 +679,7 @@ class Tokenizer
      * @param int|string $token1 a token or a MACRO_* group
      * @param int|string ...$tokens more of them
      * @return static
+     * @phpstan-impure
      */
     public function skipIf(int|string $token1, mixed ...$tokens): static
     {
@@ -681,6 +700,7 @@ class Tokenizer
      * @param int|string ...$tokens more of them
      * @return static
      * @throws UnexpectedTokenException
+     * @phpstan-impure
      */
     public function need(int|string $token1, mixed ...$tokens): static
     {
@@ -699,6 +719,7 @@ class Tokenizer
      * @param int $before count tokens before current token
      * @param int $after count tokens after current token
      * @return array
+     * @phpstan-impure
      */
     public function getSnippet(int $before = 0, int $after = 0): array
     {
@@ -742,6 +763,7 @@ class Tokenizer
      * @param int $before
      * @param int $after
      * @return string
+     * @phpstan-impure
      */
     public function getSnippetAsString(int $before = 0, int $after = 0): string
     {
@@ -755,6 +777,7 @@ class Tokenizer
     /**
      * Check if current is special value: true, TRUE, false, FALSE, null, NULL
      * @return bool
+     * @phpstan-impure
      */
     public function isSpecialVal(): bool
     {
@@ -764,6 +787,7 @@ class Tokenizer
     /**
      * Check if the token is last
      * @return bool
+     * @phpstan-impure
      */
     public function isLast(): bool
     {
@@ -772,6 +796,7 @@ class Tokenizer
 
     /**
      * Move pointer to the end
+     * @phpstan-impure
      */
     public function end(): static
     {
@@ -782,6 +807,7 @@ class Tokenizer
     /**
      * Return line number of the current token
      * @return mixed
+     * @phpstan-impure
      */
     public function getLine(): mixed
     {
@@ -791,6 +817,7 @@ class Tokenizer
     /**
      * Is current token whitespaced, means previous token has whitespace characters
      * @return bool
+     * @phpstan-impure
      */
     public function isWhiteSpaced(): bool
     {
@@ -798,6 +825,9 @@ class Tokenizer
         return $prev && $prev[2];
     }
 
+    /**
+     * @phpstan-impure
+     */
     public function getWhitespace()
     {
         return $this->tokens[$this->p][2] ?? false;
@@ -807,6 +837,7 @@ class Tokenizer
      * Seek to custom element
      * @param int $p
      * @return $this
+     * @phpstan-impure
      */
     public function seek(int $p): static
     {

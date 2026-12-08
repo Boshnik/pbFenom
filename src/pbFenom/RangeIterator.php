@@ -58,13 +58,12 @@ class RangeIterator implements Iterator, Countable
      */
     public function next(): void
     {
-        $next = $this->current + $this->step;
-        if (is_int($next)) {
-            $this->current = $next;
-        } else {
-            // stepping past PHP_INT_MAX/PHP_INT_MIN gives a float, which the int-typed
-            // $current refuses with a TypeError. Every int is behind us: stop here.
+        // stepping past PHP_INT_MAX/PHP_INT_MIN would give a float, which the int-typed
+        // $current refuses with a TypeError. Every int is behind us: stop here.
+        if ($this->step > 0 ? $this->current > PHP_INT_MAX - $this->step : $this->current < PHP_INT_MIN - $this->step) {
             $this->overflow = true;
+        } else {
+            $this->current += $this->step;
         }
         $this->index++;
     }

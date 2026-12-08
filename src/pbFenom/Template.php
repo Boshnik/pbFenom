@@ -1172,7 +1172,7 @@ class Template extends Render
         }
         if (($allows & self::TERM_RANGE) && $tokens->is('.') && $tokens->isNext('.')) {
             $tokens->next()->next();
-            $to = $this->parseTerm($tokens, $var, 0);
+            $to = $this->parseTerm($tokens, $to_is_var, 0);
             if ($to === "") {
                 throw new UnexpectedTokenException($tokens);
             }
@@ -1414,9 +1414,10 @@ class Template extends Render
      * @param string|null $var
      * @param bool $read whether ?-> is accepted
      * @param bool|null $nullsafe set to whether the path has a ?->
-     * @return string|null
+     * @param-out bool $nullsafe
+     * @return string
      */
-    private function _parseVariable(Tokenizer $tokens, ?string $var, bool $read, ?bool &$nullsafe): ?string
+    private function _parseVariable(Tokenizer $tokens, ?string $var, bool $read, ?bool &$nullsafe): string
     {
         $nullsafe = false;
         if (!$var) {

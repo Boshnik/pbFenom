@@ -22,7 +22,7 @@ use pbFenom\Template;
  */
 class pbFenom
 {
-    const VERSION = '1.2.0';
+    const VERSION = '1.3.0';
     const REV = 0;
     /* Actions */
     const INLINE_COMPILER = 1;
@@ -758,7 +758,7 @@ class pbFenom
         $this->_actions[$compiler] = array(
             'type'  => self::BLOCK_COMPILER,
             'open'  => $open_parser,
-            'close' => $close_parser ? : self::DEFAULT_CLOSE_COMPILER,
+            'close' => $close_parser,
             'tags'  => $tags,
         );
         return $this;
@@ -1416,7 +1416,7 @@ class pbFenom
             if ($provider = strstr($template, ':', true)) {
                 $scm = $provider;
             }
-        } elseif (is_array($template) && ($provider = strstr($template[0], ':', true))) {
+        } elseif ($provider = strstr($template[0], ':', true)) {
             $scm = $provider;
         }
         $compile_dir = $this->getCompileDir($scm);
@@ -1685,7 +1685,7 @@ class pbFenom
             if ($provider = strstr($tpl, ':', true)) {
                 $scm = $provider;
             }
-        } elseif (is_array($tpl) && ($provider = strstr($tpl[0], ':', true))) {
+        } elseif ($provider = strstr($tpl[0], ':', true)) {
             $scm = $provider;
         }
         $compile_dir = $this->getCompileDir($scm);

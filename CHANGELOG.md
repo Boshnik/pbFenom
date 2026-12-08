@@ -221,9 +221,20 @@ Fixed
   `{Foo::make()->$x}`, hung the compiler in an endless loop (at 100% CPU until
   `max_execution_time`, under the `sandbox` preset too). It is a `CompileException`
   ("Unexpected token") now.
+- A range that starts with `++`/`--` under `force_verify`, `{++$a..4}` or
+  `{foreach --$i..$n as $x}`, was a `CompileException` with an internal `TypeError`
+  ("parseTerm(): Argument #2 ($is_var) must be of type ?bool, string given"): the range end
+  was parsed into a variable that the `++`/`--` branch had just set to a string. It compiles
+  now, as it did without `force_verify`.
 
 Changed
 
+- `pbFenom::VERSION`, and with it `{$.version}`, is `1.3.0`.
+- PHPStan runs at level 5 (was 3), still with an empty baseline. The `Tokenizer` methods that
+  read or move the cursor are marked `@phpstan-impure`, so the analyser no longer takes what
+  `is()` or `current()` returned before the cursor moved for what they return after it. The
+  test suite passes under `umask 0000` too: the tests create their directories `0700`, not
+  `0777`, which the world-writable compile-directory check refused.
 - `pbFenom::CACHE_FORMAT` is 4: templates compiled by an earlier version are recompiled,
   so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
 - `setCompileId()` refuses an ID longer than 197 bytes (`InvalidArgumentException`): longer

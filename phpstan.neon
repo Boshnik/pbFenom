@@ -1,8 +1,8 @@
 parameters:
-    level: 3
-    # Level 4+ is mostly false positives: PHPStan does not model Tokenizer's
-    # internal cursor, so it thinks current() still returns the token that an
-    # earlier guard narrowed, and reports live branches as dead code.
+    level: 5
+    # Tokenizer's methods that read or move the cursor are @phpstan-impure, so
+    # PHPStan does not reuse what is()/current() returned before the cursor moved.
+    # Level 6 asks for iterable value types and native types on the old API.
     paths:
         - src
     bootstrapFiles:

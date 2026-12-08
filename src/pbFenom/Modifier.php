@@ -81,7 +81,7 @@ class Modifier
     }
 
     /**
-     * @param int|string|\DateTimeInterface|null $date
+     * @param int|string|\DateTimeInterface|\Stringable|null $date
      * @param string $format
      * @return string
      * @throws \TypeError for an array or an object that is neither a date nor a Stringable
