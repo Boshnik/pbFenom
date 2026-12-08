@@ -260,7 +260,6 @@ class pbFenom
         "is_array"    => 1,
         "is_numeric"  => 1,
         "is_int"      => 1,
-        'constant'    => 1,
         "is_object"   => 1,
         "strtotime"   => 1,
         "gettype"     => 1,
@@ -834,6 +833,60 @@ class pbFenom
         $this->_resetSignature();
         $this->_allowed_funcs = $this->_allowed_funcs + array_flip($funcs);
         return $this;
+    }
+
+    /**
+     * Replace the DENY_NATIVE_FUNCS whitelist with exactly these functions.
+     *
+     * @param string[] $funcs function names; keys are ignored
+     * @return static
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    public function setAllowedFunctions(array $funcs): static
+    {
+        self::_assertFunctionNames($funcs);
+        $this->_resetSignature();
+        $this->_allowed_funcs = array_fill_keys(array_values($funcs), 1);
+        return $this;
+    }
+
+    /**
+     * Take functions off the DENY_NATIVE_FUNCS whitelist. Names that are not on it are
+     * ignored.
+     *
+     * @param string[] $funcs function names
+     * @return static
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    public function removeAllowedFunctions(array $funcs): static
+    {
+        self::_assertFunctionNames($funcs);
+        $this->_resetSignature();
+        $this->_allowed_funcs = array_diff_key($this->_allowed_funcs, array_flip($funcs));
+        return $this;
+    }
+
+    /**
+     * The DENY_NATIVE_FUNCS whitelist, sorted
+     *
+     * @return string[]
+     */
+    public function getAllowedFunctions(): array
+    {
+        return self::_sortedSet(array_map('strval', array_keys($this->_allowed_funcs)));
+    }
+
+    /**
+     * @param array<mixed> $funcs
+     * @throws \InvalidArgumentException on a name that is not a string
+     */
+    private static function _assertFunctionNames(array $funcs): void
+    {
+        foreach ($funcs as $func) {
+            if (!is_string($func)) {
+                throw new \InvalidArgumentException('Function names must be strings, ' . get_debug_type($func) . ' given');
+            }
+        }
     }
 
     /**

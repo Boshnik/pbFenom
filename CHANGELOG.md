@@ -16,11 +16,28 @@ Security
   ("Unexpected token") in every mode. **Breaking** for templates that used
   `$.tpl.storage` or `$.tpl.provider`; register a custom accessor if a template really
   needs an object.
+- `constant` is no longer on the default allowed-function list (`disable_native_funcs`,
+  part of the `sandbox` preset). Under the sandbox, with `{$.const}`, `{$.env}`,
+  `{$.server}`, `{$.globals}` and `Class::CONST` all refused, `{constant("MODX_CORE_PATH")}`
+  or `{constant("SomeClass::SECRET")}` still read any global or class constant (and woke the
+  autoloader for the class). While `disable_native_funcs` is on, `{constant(…)}` and
+  `{…|constant}` are now a `CompileException` ("Function constant not found", "Modifier
+  constant not found") and `{$.php.constant(…)}` is a `SecurityException`. **Breaking** for
+  templates that relied on it: call `$fenom->addAllowedFunctions(['constant'])` to get it
+  back.
 
 Changed
 
 - `pbFenom::CACHE_FORMAT` is 4: templates compiled by an earlier version are recompiled,
   so an artifact compiled with a `{$.tpl.storage}` call before the fix above is not loaded.
+
+Added
+
+- `setAllowedFunctions(array $funcs)` replaces the allowed-function list,
+  `removeAllowedFunctions(array $funcs)` takes functions off it (until now it could only grow
+  through `addAllowedFunctions()`), and `getAllowedFunctions()` returns it sorted. A name that is
+  not a string is an `\InvalidArgumentException`. Every change is part of the cache signature,
+  so instances with different lists do not share compiled templates.
 
 ## pbFenom 1.2.0 (2026-12-08)
 

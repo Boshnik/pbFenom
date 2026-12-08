@@ -158,7 +158,11 @@ templates of the instance are not affected. `auto_reload`, `force_compile` and
 Under the sandbox a template cannot:
 
 * call PHP functions outside the allowed list (`{phpversion()}` fails as an unknown
-  function); extend the list with `addAllowedFunctions()`;
+  function). `getAllowedFunctions()` returns the list; extend it with
+  `addAllowedFunctions()`, shrink it with `removeAllowedFunctions()` or replace it with
+  `setAllowedFunctions()`. Since 1.3.0 it does not include `constant()`, which read any
+  global or class constant (`{constant('MODX_CORE_PATH')}`) with `{$.const}` refused;
+  `addAllowedFunctions(['constant'])` brings it back;
 * call a method on any object, wherever the chain starts: `{$user->delete()}`,
   `{make()->run()}`, `{$.app->run()}` (an accessor the host registered);
 * call static methods (`{App::boot()}`) or reach PHP through `{$.php}` / `{$.call}`;
@@ -223,8 +227,9 @@ code does, and the other flags do not look inside it.
   array elements. Pass templates only the data they may see.
 * **Host-registered callables.** Functions, modifiers, tags and accessors you register run
   their PHP unchecked; the `disable_*` flags only stop a method being called on what they
-  return. The default allowed functions include `constant()`, so `{constant('DB_PASSWORD')}`
-  works even with `{$.const}` refused.
+  return. A function put on the allowed list is not checked either:
+  after `addAllowedFunctions(['constant'])`, `{constant('DB_PASSWORD')}` reads any constant
+  even with `{$.const}` refused.
 * **Regular expressions.** `ereplace`, `ematch` and `esplit` take the pattern from the
   template, so a catastrophic-backtracking pattern burns CPU up to `pcre.backtrack_limit`.
 * **Templates.** `{include}`, `{insert}`, `{extends}`, `{use}` and `{$.fetch}` reach every
@@ -314,7 +319,8 @@ $fenom->getSignature(); // e.g. "91447a6622bb"
 A digest of everything that can change generated code or decide whether a template
 compiles: the registered modifiers and tests; each tag's type, string callbacks and nested
 tags; each accessor's string callback, or the PHP code and parser of an
-`addAccessorSmart()` accessor; the `addAllowedFunctions()` whitelist; the
+`addAccessorSmart()` accessor; the allowed-function whitelist (`addAllowedFunctions()`,
+`setAllowedFunctions()`, `removeAllowedFunctions()`); the
 `allowAccessors()` whitelist; the `addCallFilter()` patterns; the charset and whether it
 matches `default_charset`; and the cache format version. It is folded into every compiled
 filename, so two differently configured instances can safely share one compile directory,
