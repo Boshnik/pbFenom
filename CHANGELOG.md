@@ -70,6 +70,16 @@ Security
   for a process allowed to write to `/`); loading a template now throws
   `LogicException("Compile directory is not set")` (`compileCode()`, `compile($name, false)`
   and `disable_cache` still work without one).
+- `|escape:'href'`: a URL strategy for a quoted `href` / `src`. `auto_escape`,
+  `|escape:'html'` and `|escape:'attr'` leave `href="{$url}"` working for
+  `javascript:alert(1)`, `vbscript:` and `data:text/html,…`, and in PageBlocks/MODX links in
+  blocks are typed by editors. `href` lets through only `http://`, `https://`, `mailto:`,
+  `tel:` (any case) and links without a scheme (`#…`, `?…`, `/path` but not `//host` or
+  `/\host`, `page.html`, `../up`, `path/with:colon`), and HTML-escapes them; anything else
+  is `''`. Tabs and newlines anywhere and spaces/ASCII controls at the ends are removed
+  first, as the browser does, so `java<TAB>script:` and `\x01javascript:` are caught too.
+  Under `auto_escape` the result is escaped twice like any `|escape` (`&` becomes
+  `&amp;amp;`, a rejected URL stays `''`): write `{raw $url|escape:'href'}` there.
 
 Fixed
 
@@ -96,6 +106,8 @@ Added
   not a string is an `\InvalidArgumentException`. Every change is part of the cache signature,
   so instances with different lists do not share compiled templates.
 - `pbFenom::$max_compiled_size`, see Security above.
+- The `href` strategy of `|escape`, see Security above. An unknown strategy still throws
+  `\InvalidArgumentException`; its message now lists `href`.
 
 ## pbFenom 1.2.0 (2026-12-08)
 

@@ -111,7 +111,7 @@ class Modifier
      * Escape string
      *
      * @param string $text
-     * @param string $type one of: html, attr, js, url, query
+     * @param string $type one of: html, attr, href, js, url, query
      * @param string|null $charset
      * @return string
      * @throws \InvalidArgumentException on an unknown strategy
@@ -131,6 +131,9 @@ class Modifier
             case "html":
             case "attr": // safe for quoted attributes; unquoted attributes are not supported
                 return htmlspecialchars($text, self::HTML_ESCAPE_FLAGS, $charset ?: \pbFenom::$charset);
+            case "href":
+                // A URL for a quoted href/src attribute: '' unless the scheme is safe.
+                return htmlspecialchars(self::safeHref($text), self::HTML_ESCAPE_FLAGS, $charset ?: \pbFenom::$charset);
             case "js":
                 // Returns a complete JS literal, quotes included: `var a = {$x|escape:'js'}`.
                 // The HEX flags are what stop `</script>` from closing the element.
@@ -144,9 +147,44 @@ class Modifier
                 // Never fall through silently: returning $text unescaped is how
                 // {$x|escape:'attr'} used to produce zero escaping with no error.
                 throw new \InvalidArgumentException(
-                    "Unknown escape strategy '$type', expected one of: html, attr, js, url, query"
+                    "Unknown escape strategy '$type', expected one of: html, attr, href, js, url, query"
                 );
         }
+    }
+
+    /**
+     * The URL as the browser will read it, or '' when it is not one of: http(s)://,
+     * mailto:, tel:, or a link without a scheme that is not protocol-relative.
+     * An allowlist: javascript:, vbscript:, data:, blob:, file:, //host and every
+     * scheme nobody thought of yet are all ''.
+     */
+    private static function safeHref(string $url): string
+    {
+        // The URL parser drops every tab and newline, wherever they are, and trims C0
+        // controls and spaces at both ends: "java\tscript:" and "\x01javascript:" are
+        // javascript: to the browser, and "/\t/evil.com" is //evil.com.
+        $url = trim(str_replace(["\t", "\n", "\r"], '', $url), "\x00..\x20\x7F");
+        if ($url === '') {
+            return '';
+        }
+        if (preg_match('~^(?:https?://|(?:mailto|tel):)~i', $url)) {
+            return $url;
+        }
+        $first = $url[0];
+        if ($first === '#' || $first === '?') {
+            return $url;
+        }
+        if ($first === '/') {
+            // browsers read "\" as "/": "/\evil.com" is protocol-relative like "//evil.com"
+            $second = $url[1] ?? '';
+            return $second === '/' || $second === '\\' ? '' : $url;
+        }
+        if ($first === '\\') {
+            return '';
+        }
+        // A relative path: a ':' before the first '/', '?' or '#' would make its first
+        // segment a scheme.
+        return str_contains(substr($url, 0, strcspn($url, '/?#')), ':') ? '' : $url;
     }
 
     /**
