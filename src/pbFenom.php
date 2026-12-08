@@ -21,7 +21,7 @@ use pbFenom\Template;
  */
 class pbFenom
 {
-    const VERSION = '3.1';
+    const VERSION = '1.2.0';
     const REV = 0;
     /* Actions */
     const INLINE_COMPILER = 1;
@@ -61,8 +61,8 @@ class pbFenom
     const SMART_FUNC_PARSER      = 'pbFenom\Compiler::smartFuncParser';
     /**
      * Hands the callback the raw ($params, $tpl, $var) triple instead of mapping the
-     * tag's arguments onto its signature. Was the default before 1.1.0; pass it
-     * explicitly to addFunction() if you want it.
+     * tag's arguments onto its signature. An explicit name for DEFAULT_FUNC_PARSER,
+     * which addFunction() uses by default; addFunctionSmart() uses SMART_FUNC_PARSER.
      */
     const RAW_FUNC_PARSER        = 'pbFenom\Compiler::stdFuncParser';
 
@@ -254,11 +254,6 @@ class pbFenom
         "explode"     => 1,
         "implode"     => 1
     ];
-
-    /**
-     * @var string[] the disabled functions by `disable_functions` PHP's option
-     */
-    protected array $_disabled_funcs = [];
 
     /**
      * @var array[] of compilers and functions
@@ -670,7 +665,7 @@ class pbFenom
     {
         if (method_exists($storage, "tag" . $compiler)) {
             $this->_resetSignature();
-        $this->_actions[$compiler] = array(
+            $this->_actions[$compiler] = array(
                 'type'   => self::INLINE_COMPILER,
                 'parser' => array($storage, "tag" . $compiler)
             );
@@ -907,20 +902,9 @@ class pbFenom
      */
     public function isAllowedFunction(string $function): bool
     {
-        $allow = ($this->_options & self::DENY_NATIVE_FUNCS)
+        return ($this->_options & self::DENY_NATIVE_FUNCS)
             ? isset($this->_allowed_funcs[$function])
             : function_exists($function);
-        return $allow && !in_array($function, $this->_getDisabledFuncs(), true);
-    }
-
-    /**
-     * Returns the disabled PHP functions.
-     *
-     * @return string[]
-     */
-    protected function _getDisabledFuncs(): array
-    {
-        return $this->_disabled_funcs;
     }
 
     /**
@@ -1130,7 +1114,6 @@ class pbFenom
 
     /**
      * Creates pipe-line of template's data to callback
-     * @note Method not works correctly in old PHP 5.3.*
      * @param array|string $template name of the template.
      * If it is array of names of templates they will be extended from left to right.
      * @param callable $callback template's data handler
@@ -1356,7 +1339,6 @@ class pbFenom
             // checked at compile time only, so a call compiled where it is allowed would
             // otherwise run where it is not
             '_allowed_funcs'     => self::_sortedSet(array_map('strval', array_keys($this->_allowed_funcs))),
-            '_disabled_funcs'    => self::_sortedSet($this->_getDisabledFuncs()),
             'call_filters'       => self::_sortedSet($this->call_filters),
         ];
     }

@@ -3,6 +3,7 @@
 namespace pbFenom;
 
 use pbFenom\Error\CompileException;
+use pbFenom\Error\SecurityException;
 
 /**
  * Templates that used to compile into broken PHP, or to take quadratic time before
@@ -80,5 +81,56 @@ class CompileErrorsTest extends TestCase
         $this->exec('{fx data=\'{"a":{"b":{}}}\'}', [], '{"a":{"b":{}}}');
         $many = str_repeat('}', 900);
         $this->exec('{set $x = "' . $many . '"}{$x|length}', [], '900');
+    }
+
+    /* ------------------------------------- errors that are not policy violations */
+
+    public function testMissingIncludeIsCompileErrorNotSecurityError()
+    {
+        $this->execError('{include "nope.tpl"}', CompileException::class, 'Template nope.tpl not found');
+        $this->execError('{include "x:nope.tpl"}', CompileException::class, 'Template x:nope.tpl not found');
+    }
+
+    public function testUnknownProviderIsCompileErrorNotSecurityError()
+    {
+        $this->execError(
+            '{include "x:nope.tpl"}',
+            CompileException::class,
+            "Provider for 'x' not found",
+            \pbFenom::FORCE_INCLUDE
+        );
+        $this->execError('{import "x:nope.tpl"}', CompileException::class, "Provider for 'x' not found");
+        $this->execError('{use "x:nope.tpl"}', CompileException::class, "Provider for 'x' not found");
+    }
+
+    public function testTagNestingErrorsAreCompileErrorsNotSecurityErrors()
+    {
+        $this->fenom->addBlockCompiler(
+            'probe_sub',
+            function (Tokenizer $tokens, Tag $scope) {
+                return $scope->tag('nope', $tokens);
+            },
+            function () {
+                return '';
+            }
+        );
+        $this->execError('{probe_sub}{/probe_sub}', CompileException::class, 'The block tag probe_sub no have tag nope');
+
+        $this->fenom->addCompiler('probe_end', function (Tokenizer $tokens, Tag $tag) {
+            return $tag->end($tokens);
+        });
+        $this->execError('{probe_end}', CompileException::class, 'Tag probe_end already closed');
+    }
+
+    /**
+     * A third-party tag compiler signals a policy violation with \LogicException, as the
+     * built-in ones do; it still arrives as SecurityException.
+     */
+    public function testLogicExceptionFromTagCompilerIsStillSecurityError()
+    {
+        $this->fenom->addCompiler('probe_policy', function () {
+            throw new \LogicException('Probe is forbidden');
+        });
+        $this->execError('{probe_policy}', SecurityException::class, 'Probe is forbidden');
     }
 }

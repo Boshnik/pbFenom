@@ -26,7 +26,7 @@ class Compiler
      *
      * @param Tokenizer $tokens
      * @param Tag $tag
-     * @throws \LogicException
+     * @throws CompileException
      * @return string
      */
     public static function tagInclude(Tokenizer $tokens, Tag $tag): string
@@ -58,7 +58,7 @@ class Compiler
                     }
                 }
             } elseif (!$tpl->getStorage()->templateExists($name)) {
-                throw new \LogicException("Template $name not found");
+                throw new CompileException("Template $name not found");
             }
         }
         // For a static name the resolved Render is the same for the whole render call,

@@ -280,7 +280,7 @@ class TemplateTest extends TestCase
             ),
             array(
                 'Include {include "../../TestCase.php"} template',
-                'pbFenom\Error\SecurityException',
+                'pbFenom\Error\CompileException',
                 "Template ../../TestCase.php not found"
             ),
         );

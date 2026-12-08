@@ -64,7 +64,8 @@ class AccessorTest  extends TestCase
 
     public function testVersion()
     {
-        $this->assertRender('{$.version}', \pbFenom::VERSION);
+        $this->assertSame('1.2.0', \pbFenom::VERSION);
+        $this->assertRender('{$.version}', '1.2.0');
     }
 
     public static function providerConst()

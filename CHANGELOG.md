@@ -45,8 +45,8 @@ Security
   whitelist and `addCallFilter()` patterns — an instance with `disable_native_funcs` ran
   `{strrev("abc")}` compiled by a neighbour that allows `strrev`. The signature now also
   includes each tag's type and string callbacks, each accessor's callback or code and
-  parser, the sorted whitelist, the disabled functions, the call filters and whether the
-  charset matches `default_charset`. Registration order no longer matters.
+  parser, the sorted whitelist, the call filters and whether the charset matches
+  `default_charset`. Registration order no longer matters.
   `addAccessorSmart()`, `addAccessorCallback()`, `addAllowedFunctions()` and
   `addCallFilter()` now reset the memoised signature, and a change of `pbFenom::$charset`
   or `default_charset` after it was computed is noticed.
@@ -138,6 +138,15 @@ Fixed
   `Unclosed string in tag in line N (not closed within 1000 '}')`, in a few
   milliseconds. A `}` inside a string still works as before
   (`{fx data='{"a":{"b":{}}}'}`), up to 999 of them in one tag.
+- Compile errors that are not policy violations are reported as `CompileException`
+  instead of `SecurityException`: `{include "nope.tpl"}` ("Template nope.tpl not found"),
+  an unknown provider scheme in `{include}` under `FORCE_INCLUDE`, `{import}` or `{use}`
+  ("Provider for 'x' not found"), and the nesting errors of `Tag::tag()` and
+  `Tag::end()` ("The block tag X no have tag Y", "Tag X already closed"), which now throw
+  `CompileException` themselves instead of `LogicException`. `SecurityException` extends
+  `CompileException`, so only code that caught `SecurityException` for these sees a
+  difference. A `\LogicException` thrown from a tag compiler is still reported as
+  `SecurityException`; an `\InvalidArgumentException` is now a `CompileException`.
 
 Changed
 
@@ -146,6 +155,16 @@ Changed
 - `upper` and `lower` use Unicode's full case mapping (`straße|upper` is `STRASSE`), and
   bytes that are not valid in `pbFenom::$charset` come out as `?`; `strtoupper()` passed
   them through unchanged.
+- `pbFenom::VERSION`, and with it `{$.version}`, is `1.2.0`. It was `3.1`, the version of
+  upstream Fenom.
+
+Removed
+
+- The protected `pbFenom::$_disabled_funcs` property and `pbFenom::_getDisabledFuncs()`.
+  Nothing filled the list, so `isAllowedFunction()` and the cache signature no longer
+  consult it.
+- `.coveralls.yml`, which pointed at Travis CI, and the `sandbox/` directory, an upstream
+  scratch script and templates that loaded the long-gone `src/Fenom.php`.
 
 ## pbFenom 1.1.0
 

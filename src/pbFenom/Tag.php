@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 namespace pbFenom;
 
+use pbFenom\Error\CompileException;
 
 class Tag extends \ArrayObject
 {
@@ -176,14 +177,14 @@ class Tag extends \ArrayObject
      * @param string $tag
      * @param Tokenizer $tokenizer
      * @return string
-     * @throws \LogicException
+     * @throws CompileException
      */
     public function tag(string $tag, Tokenizer $tokenizer): string
     {
         if (isset($this->_tags[$tag])) {
             return call_user_func($this->_tags[$tag], $tokenizer, $this);
         } else {
-            throw new \LogicException("The block tag {$this->name} no have tag {$tag}");
+            throw new CompileException("The block tag {$this->name} no have tag {$tag}");
         }
     }
 
@@ -192,12 +193,12 @@ class Tag extends \ArrayObject
      *
      * @param Tokenizer $tokenizer
      * @return string
-     * @throws \LogicException
+     * @throws CompileException
      */
     public function end(Tokenizer $tokenizer): string
     {
         if ($this->_closed) {
-            throw new \LogicException("Tag {$this->name} already closed");
+            throw new CompileException("Tag {$this->name} already closed");
         }
         if ($this->_close) {
             foreach ($this->options as $option) {
@@ -210,7 +211,7 @@ class Tag extends \ArrayObject
             $this->restoreAll();
             return (string)$code;
         } else {
-            throw new \LogicException("Can not use a inline tag {$this->name} as a block");
+            throw new CompileException("Can not use a inline tag {$this->name} as a block");
         }
     }
 
