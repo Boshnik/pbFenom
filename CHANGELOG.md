@@ -1,6 +1,6 @@
 Changelog
 =========
-## pbFenom 1.3.0 (unreleased)
+## pbFenom 1.3.0 (2026-12-08)
 
 Items marked **Breaking** need a change in templates or host code; items marked **Output
 change** make a template that rendered before print something else (the old output was a
