@@ -165,6 +165,22 @@ Fixed
   a subclass of the `InvalidArgumentException` it threw before. Any other
   `\LogicException` thrown from a tag compiler, `InvalidArgumentException` included, is
   still reported as `SecurityException`.
+- Three ordinary template values no longer end the render with a PHP engine error:
+  - Printing a range builds its string from the iteration itself instead of `range()`.
+    `{range(1..10, -3)}` and `{range(1..10, 100)}` threw `ValueError` and now print
+    `[10, 7, 4, 1]` and `[1]`; `{5..1}` printed `[5, 4, 3, 2, 1]` although
+    `{foreach 5..1}` runs no iteration, and now prints `[]`. A range ending at
+    `PHP_INT_MAX` (or starting at `PHP_INT_MIN` with a negative step) threw `TypeError`
+    when the step past the last integer overflowed to a float; the iteration now ends
+    there.
+  - `{$s|split:""}` threw `ValueError` from `explode()`. An empty delimiter has nothing
+    to split on, so it returns `[$s]`, the way `esplit` returns the value whole for a
+    pattern it cannot use.
+  - `{cycle []}`, or `{cycle $list}` with an empty `$list`, threw `DivisionByZeroError`
+    and now prints nothing.
+- `{cycle ... index=$i}` with a negative `$i` raised "Undefined array key" and printed
+  nothing, because PHP's `%` keeps the sign of the dividend. The index now wraps around
+  from the end: with `["a", "b", "c"]`, `index=-1` prints `c`.
 
 Changed
 

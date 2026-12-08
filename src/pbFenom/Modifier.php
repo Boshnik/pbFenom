@@ -350,13 +350,14 @@ class Modifier
 
     /**
      * @param string $value
-     * @param string $delimiter
+     * @param string $delimiter an empty delimiter has nothing to split on: [$value]
      * @return array
      */
     public static function split(mixed $value, string $delimiter = ","): array
     {
         if(is_string($value)) {
-            return explode($delimiter, $value);
+            // explode() throws ValueError on an empty separator
+            return $delimiter === "" ? [$value] : explode($delimiter, $value);
         } elseif(is_array($value)) {
             return $value;
         } else {

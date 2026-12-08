@@ -61,6 +61,12 @@ pbFenom — форк [fenom/fenom](https://github.com/fenom-template/fenom) **3.
 | `{"Привет"\|upper}` | `Привет` — только ASCII | `ПРИВЕТ` (нужен `ext-mbstring`) |
 | `{foreach range(1,10,3) as $i last=$l}` | последними помечены `7` и `10` | помечено `10` |
 | `ereplace` / `esplit` с ошибочным выражением | TypeError | исходное значение и предупреждение PHP |
+| вывод `{range(1..10, -3)}`, `{range(1..10, 100)}` | ValueError из `range()` | `[10, 7, 4, 1]`, `[1]` |
+| вывод `{5..1}` | `[5, 4, 3, 2, 1]`, хотя `{foreach 5..1}` пуст | `[]` — то, что даёт цикл |
+| `{foreach $max\|range:$max}` на `PHP_INT_MAX` | TypeError на шаге за последнее целое | выдаёт `PHP_INT_MAX` |
+| `{$s\|split:""}` | ValueError из `explode()` | `[$s]` |
+| `{cycle []}` | DivisionByZeroError | пустой вывод |
+| `{cycle ["a", "b", "c"] index=-1}` | предупреждение «Undefined array key -1», пустой вывод | `c` |
 | `{"` и за ним 20 000 `}` | ошибка через 0.55 с, время квадратично по числу `}` | ошибка после 1000 попыток, за миллисекунды |
 
 ## Добавлено
