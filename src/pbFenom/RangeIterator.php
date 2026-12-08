@@ -93,7 +93,13 @@ class RangeIterator implements Iterator, Countable
      */
     public function count(): int
     {
-        return intval(($this->max - $this->min + 1) / $this->step);
+        if ($this->min > $this->max) {
+            return 0; // valid() never holds: 5..1 is an empty range
+        }
+        // the first element is min (step > 0) or max (step < 0), then one every |step|.
+        // setStep() leaves a zero step only when min == max; don't divide by it.
+        // Plain division, not intdiv(): max - min may overflow to float.
+        return (int)(($this->max - $this->min) / (abs($this->step) ?: 1)) + 1;
     }
 
     /**

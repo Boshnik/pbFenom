@@ -17,3 +17,5 @@ $fruits1 is array ["banana", "apple", "pear"]
 {var $fruits2 = "banana; apple; pear"|esplit:'/;\s/'} is ["banana", "apple", "pear"]
 $fruits2 is array ["banana", "apple", "pear"] too
 ```
+
+If `$pattern` is not a valid regular expression, PHP emits a warning and the modifier returns `[$string]`.

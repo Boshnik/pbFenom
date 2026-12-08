@@ -1159,6 +1159,15 @@ class pbFenom
     {
         $options |= $this->_options;
         if (is_array($template)) {
+            // {extends $name} puts a template value here. Everything below is typed
+            // string and this file is strict_types, so cast scalars the way upstream's
+            // weak-mode calls did (`{extends $id}` with an int id).
+            foreach ($template as &$name) {
+                if (is_scalar($name)) {
+                    $name = (string)$name;
+                }
+            }
+            unset($name);
             $key = $options . "@" . implode(",", $template);
         } else {
             $key = $options . "@" . $template;

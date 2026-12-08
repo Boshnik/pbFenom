@@ -261,7 +261,8 @@ class Modifier
             if (is_array($haystack)) {
                 return in_array($value, $haystack) || array_key_exists($value, $haystack);
             } elseif (is_string($haystack)) {
-                return str_contains($haystack, $value);
+                // this file is strict_types: `5 in "12345"` must not become a TypeError
+                return str_contains($haystack, (string)$value);
             }
         }
         return false;
@@ -298,7 +299,8 @@ class Modifier
     public static function ereplace(?string $value, string $pattern, string $replacement): string
     {
         $value = (string) $value;
-        return preg_replace($pattern, $replacement, $value);
+        // an invalid pattern yields null (PHP warns about it): keep the value as is
+        return preg_replace($pattern, $replacement, $value) ?? $value;
     }
 
     /**
@@ -320,7 +322,8 @@ class Modifier
     public static function ematch(?string $string, string $pattern): int
     {
         $string = (string) $string;
-        return preg_match($pattern, $string);
+        // an invalid pattern yields false (PHP warns about it): treat as no match
+        return preg_match($pattern, $string) ?: 0;
     }
 
     /**
@@ -347,7 +350,8 @@ class Modifier
     public static function esplit(mixed $value, string $pattern = '/,\s*/S'): array
     {
         if(is_string($value)) {
-            return preg_split($pattern, $value);
+            // an invalid pattern yields false (PHP warns about it): nothing to split on
+            return preg_split($pattern, $value) ?: array($value);
         } elseif(is_array($value)) {
             return $value;
         } else {
@@ -381,8 +385,14 @@ class Modifier
     {
         if($from instanceof RangeIterator) {
             return $from->setStep($to);
+        } elseif (is_int($from) || is_float($from) || is_bool($from) || is_numeric($from)) {
+            // this file is strict_types, so the "1" a template passes is cast here,
+            // the way upstream's weak-mode call to the constructor did
+            return new RangeIterator((int)$from, $to, $step);
         } else {
-            return new RangeIterator($from, $to, $step);
+            throw new \InvalidArgumentException(
+                "range: the start must be a number or a range, " . get_debug_type($from) . " given"
+            );
         }
     }
 }

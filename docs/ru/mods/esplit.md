@@ -17,3 +17,5 @@ $fruits1 — массив ["banana", "apple", "pear"]
 {var $fruits2 = "banana; apple; pear"|esplit:'/;\s/'} is ["banana", "apple", "pear"]
 $fruits2 — массив ["banana", "apple", "pear"]
 ```
+
+Если `$pattern` — некорректное регулярное выражение, PHP выдаёт предупреждение, а модификатор возвращает `[$string]`.

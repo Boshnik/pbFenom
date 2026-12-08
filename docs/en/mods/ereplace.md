@@ -21,3 +21,5 @@ To use backslash in replacement, it must be doubled.
 
 {$string|ereplace:'/(\w+) (\d+), (\d+)/i':'${1}1, $3'} {* April1, 2014 *}
 ```
+
+If `$pattern` is not a valid regular expression, PHP emits a warning and the modifier returns `$string` unchanged.

@@ -16,3 +16,5 @@ Searches `$string` for a match to the regular expression given in `$pattern`.
   some form of gray ...
 {/if}
 ```
+
+If `$pattern` is not a valid regular expression, PHP emits a warning and the modifier returns `0`.

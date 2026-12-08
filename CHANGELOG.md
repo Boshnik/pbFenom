@@ -78,6 +78,21 @@ Fixed
   `addFunction()` still gets `$var` by reference. On a 1000-row table a loop without
   `{include}` costs the same; one `{include}` per row costs a few percent (3–6% in our
   measurements), still faster than upstream.
+- Template values that upstream's weak-mode calls coerced no longer turn into a
+  `TypeError` inside the `strict_types` source: `{if $n in $s}` (and `$n|in:$s`) with
+  `$n = 5`, `$s = "12345"` prints `yes` again, `{foreach $a|range:3 as $i}` with
+  `$a = "1"` iterates `1,2,3` (a non-numeric start now throws `InvalidArgumentException`
+  instead of a `TypeError`), and a dynamic `{extends $p}` with an int `$p`, or
+  `fetch(['child.tpl', 5])`, finds template `5` again instead of failing in
+  `basename()`.
+- `ereplace`, `ematch` and `esplit` with an invalid pattern return the value unchanged,
+  `0` and `[value]` respectively, with PHP's warning about the pattern, instead of
+  `Return value must be of type string, null returned` (`ereplace` and `esplit` failed
+  the same way in upstream).
+- `RangeIterator::count()` returns the number of elements the range actually yields. It
+  used to compute `(max - min + 1) / step`, so `range(1..10, 3)` counted 3 of its four
+  elements and a negative step counted below zero, and `{foreach ... last=$l}` marked
+  `7` as last in `1,4,7,10` (and `10` too). `5..1` still counts 0 and iterates nothing.
 
 ## pbFenom 1.1.0
 
