@@ -303,7 +303,7 @@ class Compiler
             "step"  => 1,
             "to"    => false,
         );
-        $scope["after"] = $before = $body = array();
+        $before = $body = array();
         $i              = array('', '');
         $c              = "";
         // the counter is assigned to, so it is parsed like the target of {set}: as an
@@ -373,9 +373,11 @@ class Compiler
             }
         }
 
+        // index= and first= advance in the for header, which {continue} runs too and
+        // {break} skips (code at the end of the body was skipped by {continue}, and
+        // {forelse} dropped it)
         if ($p["first"]) {
-            $before[]         = $p["first"] . ' = true';
-            $scope["after"][] = $p["first"] . ' && (' . $p["first"] . ' = false )';
+            $before[] = $p["first"] . ' = true';
         }
         if ($p["last"]) {
             $before[] = $p["last"] . ' = false';
@@ -385,12 +387,14 @@ class Compiler
             $i[0] .= $p["index"] . ' = 0,';
             $i[1] .= $p["index"] . '++,';
         }
+        if ($p["first"]) {
+            $i[1] .= ' ' . $p["first"] . ' = false,';
+        }
 
         $scope["else"]      = false;
         $scope["else_cond"] = "$var==$val";
         $before             = $before ? implode("; ", $before) . ";" : "";
         $body               = $body ? implode("; ", $body) . ";" : "";
-        $scope["after"]     = $scope["after"] ? implode("; ", $scope["after"]) . ";" : "";
 
         return "$before for({$i[0]} $var=$val; $condition;{$i[1]} $var+={$p['step']}) { $body";
     }
@@ -418,11 +422,7 @@ class Compiler
      */
     public static function forClose(Tokenizer $tokens, Tag $scope): string
     {
-        if ($scope["else"]) {
-            return '}';
-        } else {
-            return " {$scope['after']} }";
-        }
+        return $scope["else"] ? '}' : '  }';
     }
 
     /**
@@ -439,8 +439,7 @@ class Compiler
             $scope->tpl->popVarAlias($name);
         }
         $scope["aliases"] = array();
-        $after = $scope["after"]  ? implode("; ", $scope["after"]) . ";" : "";
-        return " {$after} } " . self::foreachUnset($scope) . "} else {";
+        return self::foreachEnd($scope) . "} else {";
     }
 
     /**
@@ -499,6 +498,13 @@ class Compiler
         }
         $before         = $scope["before"] ? implode("; ", $scope["before"]) . ";" : "";
         $head           = $scope["body"]   ? implode("; ", $scope["body"]) . ";" : "";
+        if ($scope["after"]) {
+            // index= and first= (and @index, @first) of the previous iteration advance
+            // at the start of the next one, so {continue} cannot skip them
+            $flag    = self::foreachAdvanceFlag($scope);
+            $before .= " $flag = false;";
+            $head    = "if($flag) { " . implode("; ", $scope["after"]) . "; } else { $flag = true; } " . $head;
+        }
         $body           = $scope->getContent();
         if ($scope["key"]) {
             $code = "<?php {$scope["prepend"]} if({$scope["check"]}) {\n $before foreach({$scope["from"]} as {$scope["key"]} => {$scope["value"]}) { $head?>$body";
@@ -509,9 +515,36 @@ class Compiler
         if ($scope["else"]) {
             return '}';
         } else {
-            $after = $scope["after"]  ? implode("; ", $scope["after"]) . ";" : "";
-            return " {$after} } " . self::foreachUnset($scope) . "}";
+            return self::foreachEnd($scope) . "}";
         }
+    }
+
+    /**
+     * The flag that says the loop has started an iteration that was not left by
+     * {break}: index= and first= of that iteration are still to be advanced, at the
+     * start of the next iteration or once after the loop (foreachEnd()).
+     */
+    private static function foreachAdvanceFlag(Tag $scope): string
+    {
+        if (empty($scope["advance"])) {
+            $scope["advance"] = $scope->tpl->tmpVar();
+        }
+        return $scope["advance"];
+    }
+
+    /**
+     * Close the foreach statement. A loop that ran to its end advances index= and
+     * first= once more, so after the loop index is the number of iterations and first
+     * is false; after a {break} they keep the values of the iteration it left.
+     */
+    private static function foreachEnd(Tag $scope): string
+    {
+        if ($scope["after"]) {
+            $code = ' } if(' . self::foreachAdvanceFlag($scope) . ') { ' . implode("; ", $scope["after"]) . '; } ';
+        } else {
+            $code = '  } ';
+        }
+        return $code . self::foreachUnset($scope);
     }
 
     /**
@@ -676,6 +709,11 @@ class Compiler
     public static function tagBreak(Tokenizer $tokens, Tag $scope): string
     {
         if (empty($scope["no-break"])) {
+            // a {foreach} left by {break} does not advance index= and first= after the
+            // loop; @index/@first added later in the body are not visible after it
+            if ($scope->name === 'foreach' && $scope["after"]) {
+                return self::foreachAdvanceFlag($scope) . ' = false; break;';
+            }
             return 'break;';
         } else {
             throw new InvalidUsageException("Improper usage of the tag {break}");

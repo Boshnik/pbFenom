@@ -87,6 +87,20 @@ Tag `{break}` aborts the iteration.
 ### {continue}
 
 Tag `{continue}` leaves the current iteration and begins with the next iteration.
+`index`, `first` and `last` of the next iteration are right after a `{continue}` too:
+
+```smarty
+{foreach [1, 2, 3] as $value index=$index}
+  {if $value == 2}{continue}{/if}
+  {$index}
+{/foreach}
+```
+
+prints `0` and `2`.
+
+After the loop `$index`, `$first` and `$last` keep their values: when the loop ran to its
+end, `$index` is the number of iterations, `$first` is `FALSE` and `$last` is `TRUE`; after
+`{break}` they are the values of the iteration that `{break}` left.
 
 ### {foreachelse}
 

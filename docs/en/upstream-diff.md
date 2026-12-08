@@ -189,7 +189,8 @@ accessors, the BSD-3-Clause license.
   `|date_format` prints `%%` as `%`; comments inside `{ignore}` are printed; a nested
   template no longer changes `{foreach}` `index=`/`first=`/`last=`; a smart function's
   skipped nullable parameter gets `null`; text filters no longer receive empty strings;
-  `{-$a?}` prints the value of `-$a`, like `{$a + 1?}`;
+  `{-$a?}` prints the value of `-$a`, like `{$a + 1?}`; `{continue}` advances `index=` and
+  `first=` of `{foreach}` and `{for}`;
 * the cache format is 4: everything is recompiled once, `clearAllCompiles()` removes the
   old files.
 

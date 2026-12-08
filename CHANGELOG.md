@@ -269,6 +269,17 @@ Fixed
   variable. A compound assignment to a missing variable (`{$a += 1}`, `{$a ~= "x"}`) gives
   PHP's "Undefined array key" warning, as `{set $a += 1}` always did. A write through `?->`
   and after a unary operator stays a `CompileException`.
+- `{continue}` skipped the code at the end of the loop body that advanced `index=` and
+  `first=` (and `$value@index`, `$value@first`): `{foreach [1, 2, 3] as $v index=$i}{if $v == 2}{continue}{/if}{$i}{/foreach}`
+  printed `01` instead of `02`, and after a `{continue}` on the first iteration `first=`
+  stayed true on the next one, in `{foreach}` and in `{for}`. `{for … first=$f}` with
+  `{forelse}` never reset `$f` at all (`{for $i = 1 to=5 step=2 first=$f}` printed `111`
+  for `{$f}`). `{foreach}` now advances them at the start of the next iteration, `{for}` in
+  its header, so `{continue}` ends an iteration like the end of the body does. After the
+  loop the values are as before: a loop that ran to its end leaves `index` = the number of
+  iterations, `first` false and `last` true; `{break}` leaves the values of the iteration it
+  left. `last=` was not affected. **Output change** for loops with `{continue}` and
+  `index=`/`first=`, and for `{for}` with `first=` and `{forelse}`.
 
 Changed
 
