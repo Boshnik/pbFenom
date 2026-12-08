@@ -233,6 +233,21 @@ Documentation
   `debug_comments`; it also said the compile directory defaults to `/tmp`, and its
   bitmask example did not match the array next to it. The Russian `syntax.md` named
   `disable_call` for `disable_php_calls`.
+- `configuration.md`: the Russian page caught up with the English one. It lacked
+  `setCompileId()` and the sections About eval(), Recursion limit, Charset, Template
+  providers, Callbacks and filters and Custom tests, kept the cache signature in another
+  place, and its option section carried a stray `addCallFilter()` example; the headings of
+  both pages now match one to one. Checked against the code, the English page was
+  corrected in both languages: the charset is used by output escaping and the `escape`,
+  `upper`, `lower` and `length` modifiers, not by `unescape`, and only output escaping
+  writes it into the artifact; a provider does not choose its compile directory, the third
+  argument of `addProvider()` does; the pre-filter example turned `<!--#` into `{*` with no
+  matching closer, so `<!--# note #-->` failed with "Unclosed comment block"; loading
+  through the stream wrapper costs a few microseconds more than `eval()` did, not the same.
+  New notes: source filters are not part of the cache signature (clear the compiled
+  templates after changing one); which exception each recursion limit throws and that
+  legitimate nesting deeper than `$max_template_depth` is refused too; custom test code is
+  not checked by the `disable_*` options.
 
 ## pbFenom 1.1.0
 
