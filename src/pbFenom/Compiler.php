@@ -689,9 +689,39 @@ class Compiler
     {
         $block_scope = $scope->tpl->getParentScope('block');
         if (!$block_scope['use_parent']) {
-            $block_scope['use_parent'] = "/* %%parent#{$scope['name']}%% */";
+            $block_scope['use_parent'] = self::parentMarker((string)$block_scope['name']);
         }
         return $block_scope['use_parent'];
+    }
+
+    /**
+     * Placeholder that {parent} leaves in compiled PHP until tagBlockClose() swaps in the
+     * parent's content. It carries a hash of the block name, never the name itself: the name
+     * is arbitrary template text, and one containing the comment terminator used to close the
+     * comment and run code under every disable_* option. The hash depends only on the name,
+     * so every level of an {extends} chain produces the same marker for the same block.
+     *
+     * @param string $block_name
+     * @return string
+     */
+    public static function parentMarker(string $block_name): string
+    {
+        return '/* %%parent#' . md5($block_name) . '%% */';
+    }
+
+    /**
+     * Drop {parent} placeholders that never met a parent block (the block is defined only in
+     * the root template), the same way tagBlockClose() does when the parent block is empty.
+     *
+     * @param string $body compiled PHP
+     * @return string
+     */
+    public static function stripParentMarkers(string $body): string
+    {
+        if (!str_contains($body, '%%parent#')) {
+            return $body;
+        }
+        return (string)preg_replace('~/\* %%parent#[0-9a-f]{32}%% \*/ \?>~', '?>', $body);
     }
 
     /**

@@ -326,6 +326,12 @@ class Template extends Render
                 $this->_body = [$body];
             }
         }
+        // whatever {parent} placeholders survived had no parent block to receive
+        $body = $this->getBody();
+        $stripped = Compiler::stripParentMarkers($body);
+        if ($stripped !== $body) {
+            $this->_body = [$stripped];
+        }
         $this->_compile_stage = self::COMPILE_STAGE_PROCESSED;
         $this->addDepend($this); // for 'verify' performance
         foreach ($this->_fenom->getPostFilters() as $filter) {

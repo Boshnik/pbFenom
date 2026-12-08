@@ -73,7 +73,7 @@ class pbFenom
      * Bumped whenever the shape of a compiled template changes, so that stale
      * artifacts from an older pbFenom are not loaded. Part of getSignature().
      */
-    const CACHE_FORMAT = 2;
+    const CACHE_FORMAT = 3;
 
     /**
      * @var int maximum depth of {extends}/{include} nesting before compilation aborts.

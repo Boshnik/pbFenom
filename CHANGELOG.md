@@ -1,5 +1,17 @@
 Changelog
 =========
+## pbFenom 1.2.0 (unreleased)
+
+Security
+
+- `{parent}` no longer writes the block name into the compiled PHP. It used to leave a
+  `/* %%parent#NAME%% */` placeholder, so a block name containing `*/` closed the
+  comment: `{block "a*/echo 'PWNED';/*"}x{parent}y{/block}` printed `xPWNEDy` with every
+  `disable_*` option on, through `compileCode()` and through files alike. The placeholder
+  now carries an MD5 of the name, and placeholders that never met a parent block are
+  removed from the artifact instead of being left behind as comments.
+- `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
+
 ## pbFenom 1.1.0
 
 Changed
