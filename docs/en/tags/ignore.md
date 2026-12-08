@@ -11,6 +11,10 @@ Anything within {ignore}{/ignore} tags is not interpreted, but displayed as-is.
 {/ignore}
 ```
 
+Everything up to the first `{/ignore}` is output as-is, including `{* … *}`, an unclosed `{*`
+and a lone `{`. The tags do not nest: an `{ignore}` inside the block is text, and the first
+`{/ignore}` ends the block. The same goes for the `:ignore` option and its closing tag.
+
 {ignore} tags are normally not necessary, as pbFenom ignores delimiters that are surrounded by whitespace.
 Be sure your javascript and CSS curly braces are surrounded by whitespace:
 
@@ -37,11 +41,14 @@ When using `:ignore` on nested tags (like `foreach:ignore`), the ignore mode is 
 ```smarty
 {foreach $items as $item}
     {foreach:ignore $item.nested as $n}
-        {$n.name} {* Will output literally *}
-        {literal}{$n.name}{/literal} {* Will output the value *}
+        {$n.name}
     {/foreach}
+    {$item.title}
 {/foreach}
 ```
+
+Inside the inner loop `{$n.name}` is output literally on every iteration (comments `{* … *}` would be output too);
+after its `{/foreach}` `{$item.title}` is a tag again.
 
 The `:ignore` option works correctly with all block tags including `{foreach}`, `{if}`, `{for}`, etc.
 

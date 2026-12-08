@@ -272,7 +272,8 @@ class Tokenizer
         unset($tokens[-1]);
         $this->tokens   = $tokens;
         $this->_max     = count($this->tokens) - 1;
-        $this->_last_no = $this->tokens[$this->_max][3];
+        // an empty or blank query (a tag filter may return "") has no tokens
+        $this->_last_no = $this->_max >= 0 ? $this->tokens[$this->_max][3] : 1;
     }
 
     /**
@@ -326,7 +327,7 @@ class Tokenizer
      */
     public function isIncomplete(): bool
     {
-        return ($this->quotes % 2) || ($this->tokens[$this->_max][0] === T_ENCAPSED_AND_WHITESPACE);
+        return ($this->quotes % 2) || ($this->_max >= 0 && $this->tokens[$this->_max][0] === T_ENCAPSED_AND_WHITESPACE);
     }
 
     /**

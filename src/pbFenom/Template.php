@@ -262,6 +262,22 @@ class Template extends Render
         $this->_compile_stage = self::COMPILE_STAGE_PRE_FILTERED;
 
         while (($start = strpos($this->_src, '{', $pos)) !== false) { // search open-symbol of tags
+            if ($this->_ignore !== null) {
+                // the body of {ignore} (or of a tag with the :ignore option) is text up to the
+                // first closing tag: comments, lone braces and other tags inside it are copied
+                $close_tag = '{/' . $this->_ignore . '}';
+                $close     = strpos($this->_src, $close_tag, $pos);
+                if ($close === false) {
+                    break; // the rest is appended below, the open tag is reported as unclosed
+                }
+                $this->_appendText(substr($this->_src, $pos, $close - $pos));
+                $tag           = '/' . $this->_ignore;
+                $this->_ignore = null;
+                $this->_appendCode($this->parseTag(new Tokenizer($tag)), $close_tag);
+                $end = $close + strlen($close_tag) - 1;
+                $pos = $end + 1;
+                continue;
+            }
             switch (substr($this->_src, $start + 1, 1)) { // check next character
                 case "\n":
                 case "\r":
@@ -275,7 +291,8 @@ class Template extends Render
                     // append the text before the comment first: it advances $this->_line
                     // to the line the comment opens on
                     $this->_appendText(substr($this->_src, $pos, $start - $pos));
-                    $end = strpos($this->_src, '*}', $start); // find end of the comment block
+                    // find end of the comment block; not from $start + 1: `{*}` does not close itself
+                    $end = strpos($this->_src, '*}', $start + 2);
                     if ($end === false) {
                         throw new CompileException("Unclosed comment block in {$this->_name} line {$this->_line}", 0, 1, $this->_name, $this->_line);
                     }
@@ -288,6 +305,9 @@ class Template extends Render
                     $this->_appendText(substr($this->_src, $pos, $start - $pos));
                     $end      = $start + 1;
                     $attempts = 0;
+                    if ($end + 1 >= strlen($this->_src)) { // `{` is the last character of the template
+                        throw new CompileException("Unclosed tag in {$this->_name} line {$this->_line}", 0, 1, $this->_name, $this->_line);
+                    }
                     do {
                         if (++$attempts > self::MAX_TAG_END_ATTEMPTS) {
                             throw new CompileException("Unclosed string in tag in {$this->_name} line {$this->_line} (not closed within " . self::MAX_TAG_END_ATTEMPTS . " '}')", 0, 1, $this->_name, $this->_line);
@@ -302,15 +322,6 @@ class Template extends Render
                             $start + 1, // skip '{'
                             $end - $start - 1 // skip '}'
                         );
-
-                        if ($this->_ignore) { // check ignore
-                            if ($tag === '/' . $this->_ignore) { // turn off ignore
-                                $this->_ignore = null;
-                            } else { // still ignore
-                                $this->_appendText('{' . $tag . '}');
-                                continue;
-                            }
-                        }
 
                         if ($this->_tag_filters) {
                             foreach ($this->_tag_filters as $filter) {
@@ -1941,7 +1952,9 @@ class Template extends Render
     public function parsePlainArg(Tokenizer $tokens, ?string &$static = null): string
     {
         if ($tokens->is(T_CONSTANT_ENCAPSED_STRING)) {
-            if ($tokens->isNext('|')) {
+            // a string followed by a modifier or an operator is the start of an expression:
+            // {include "inc_" ~ $name}, {extends $a ? "a.tpl" : "b.tpl"}
+            if ($tokens->isNext('|', '~', '?', '!', \T_COALESCE, \T_BOOLEAN_AND, \T_BOOLEAN_OR, Tokenizer::MACRO_MATH, Tokenizer::MACRO_COND)) {
                 return $this->parseExpr($tokens);
             } else {
                 $str    = $tokens->getAndNext();

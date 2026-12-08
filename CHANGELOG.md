@@ -124,6 +124,29 @@ Fixed
   now change a variable that is set and give `null` without a notice for a missing one.
 - A float after a variable, `{$a 1e5}`, compiled to `$a[e5]` ("Undefined constant") and
   is now a `CompileException`. Numeric keys (`{$a.0}`, `{$a.1.2}`) work as before.
+- A `{` as the last character of a template (`hello {`, `{`) was an uncaught `ValueError`
+  from `strpos()`; it is now a `CompileException` ("Unclosed tag").
+- `{*}` closed itself, so `{*}hello` silently dropped `{*}` instead of reporting
+  "Unclosed comment block".
+- The body of `{ignore}` (and of a block tag with `:ignore`) is now copied as text up to
+  the first closing tag. Comments were still cut out of it (`{ignore}a {* b *} c{/ignore}`
+  printed `a  c`), an unclosed `{*` inside it was "Unclosed comment block", and a lone `{`
+  swallowed the closing tag. Line numbers after the block, `auto_strip` and text filters
+  are as before; tag filters, as before, do not see the ignored tags. `{ignore}` does not
+  nest: the first `{/ignore}` ends it.
+- A tag filter that returned an empty string (or a blank tag) raised "Undefined array key
+  -1" warnings in the tokenizer; the tag is now reported as an incomplete expression.
+- `{include "inc_" ~ $name}`, `{extends "base_" ~ $name}` and `{$.fetch("a_" ~ $b)}` took the
+  leading string for a static template name ("Template inc_ not found", "Unexpected token
+  '~'"). A string followed by `~`, `?`, `!`, `??`, `&&`, `||`, an arithmetic operator or a
+  comparison now starts an expression, as `|` did; a lone string is still resolved at
+  compile time (and inlined under `force_include`).
+- `Provider::getSource()` wrote `null` into the template's float mtime (a `TypeError`)
+  when `filemtime()` failed and failed with a `TypeError` when the file could not be read;
+  the mtime is now `0.0` and an unreadable template is a `RuntimeException` ("Failed to
+  read template …"), without PHP warnings. `Provider::verify()` took a template that
+  vanished or became unreachable after it was resolved for an unchanged one when the
+  recorded mtime was `0.0` (`false == 0.0`); it now reports it as changed.
 
 Changed
 

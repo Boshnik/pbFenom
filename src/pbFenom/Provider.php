@@ -99,18 +99,25 @@ class Provider implements ProviderInterface
     /**
      * Get source and mtime of template by name
      * @param string $tpl
-     * @param float|null $time load last modified time
+     * @param float|null $time load last modified time; 0.0 when it cannot be read
      * @return string
+     * @throws \RuntimeException when the template is not found or cannot be read
      */
     public function getSource(string $tpl, ?float &$time): string
     {
-        $tpl = $this->_getTemplatePath($tpl);
+        $path = $this->_getTemplatePath($tpl);
         if($this->_clear_cache) {
-            clearstatcache(true, $tpl);
+            clearstatcache(true, $path);
         }
-        $mtime = filemtime($tpl);
-        $time  = $mtime === false ? null : (float)$mtime;
-        return file_get_contents($tpl);
+        // the file may vanish or turn unreadable after it was resolved: never null into the
+        // float mtime of the template, and a read error instead of a TypeError
+        $mtime = @filemtime($path);
+        $time  = $mtime === false ? 0.0 : (float)$mtime;
+        $src   = @file_get_contents($path);
+        if ($src === false) {
+            throw new \RuntimeException("Failed to read template $tpl");
+        }
+        return $src;
     }
 
     /**
@@ -228,7 +235,8 @@ class Provider implements ProviderInterface
             if($this->_clear_cache) {
                 clearstatcache(true, $path);
             }
-            if (filemtime($path) != $mtime) {
+            // filemtime() of a vanished or unreachable file is false, and false == 0.0
+            if (($current = @filemtime($path)) === false || (float)$current !== (float)$mtime) {
                 return false;
             }
         }
