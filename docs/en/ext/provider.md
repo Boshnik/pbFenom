@@ -20,7 +20,9 @@ $fenom->addProvider("cms", $cmsProvider, '/path/to/cms/cache');
 Parameters:
 * `$scm` — schema name used in template references (e.g., `db:template.tpl`)
 * `$provider` — object implementing `pbFenom\ProviderInterface`
-* `$compile_path` (optional) — separate directory for compiled templates from this provider
+* `$compile_path` (optional) — separate directory for compiled templates from this provider.
+  It is checked like `setCompileDir()`: it must be writable, and a world-writable directory
+  throws `LogicException` unless `allowSharedCompileDir()` was called first.
 
 ## Using Provider Templates
 

@@ -9,7 +9,6 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 use pbFenom\Error\CompileException;
-use pbFenom\Provider;
 use pbFenom\ProviderInterface;
 use pbFenom\Render;
 use pbFenom\Template;
@@ -505,6 +504,19 @@ class pbFenom
      */
     public function setCompileDir(string $dir): static
     {
+        $this->_checkCompileDir($dir);
+        $this->_compile_dir = $dir;
+        return $this;
+    }
+
+    /**
+     * Refuse a compile directory that is not writable or, unless allowSharedCompileDir()
+     * was called, is world-writable.
+     *
+     * @throws LogicException
+     */
+    private function _checkCompileDir(string $dir): void
+    {
         if (!is_writable($dir)) {
             throw new LogicException("Cache directory $dir is not writable");
         }
@@ -519,8 +531,6 @@ class pbFenom
                 . "Use a private directory, or call allowSharedCompileDir() if this is intentional."
             );
         }
-        $this->_compile_dir = $dir;
-        return $this;
     }
 
     /**
@@ -926,11 +936,16 @@ class pbFenom
      *
      * @param string $scm scheme name
      * @param pbFenom\ProviderInterface $provider provider object
-     * @param string|null $compile_path
+     * @param string|null $compile_path compile directory for this provider, checked like setCompileDir()
+     * @throws LogicException
      * @return $this
      */
     public function addProvider(string $scm, ProviderInterface $provider, ?string $compile_path = null): static
     {
+        if ($compile_path) {
+            // same executable-code directory as the main one, so the same checks
+            $this->_checkCompileDir($compile_path);
+        }
         $this->_providers[$scm] = $provider;
         if ($compile_path) {
             $this->_compiles[$scm] = $compile_path;
@@ -1397,7 +1412,7 @@ class pbFenom
         }
         if ($store) {
             $cache_name   = $this->getCompileName($tpl, $options);
-            $compile_path = $compile_dir . "/" . $cache_name . "." . mt_rand(0, 100000) . ".tmp";
+            $compile_path = $compile_dir . "/" . $cache_name . "." . bin2hex(random_bytes(8)) . ".tmp";
             if(!file_put_contents($compile_path, $template->getTemplateCode())) {
                 throw new CompileException("Can't to write to the file $compile_path. Directory " . $compile_dir . " is writable?");
             }
@@ -1421,16 +1436,40 @@ class pbFenom
 
     /**
      * Remove all compiled templates
+     *
+     * Only pbFenom's own artifacts in the top level of each compile directory are
+     * removed: files named like getCompileName() output (ending in `.<32 hex>.php`) and
+     * the `.tmp` files an interrupted compile leaves next to them. Other files and
+     * subdirectories are left alone, so the directory may be shared with other data.
      */
     public function clearAllCompiles(): void
     {
-        Provider::clean($this->_compile_dir);
-        foreach ($this->_compiles as $compile_dir) {
-            if ($compile_dir !== $this->_compile_dir) {
-                Provider::clean($compile_dir);
-            }
+        $dirs = $this->_compiles;
+        $dirs[] = $this->_compile_dir;
+        foreach (array_unique($dirs) as $compile_dir) {
+            $this->_clearCompileDir($compile_dir);
         }
         $this->flush();
+    }
+
+    /**
+     * @param string $dir compile directory
+     */
+    private function _clearCompileDir(string $dir): void
+    {
+        if ($dir === '' || !is_dir($dir) || ($names = scandir($dir)) === false) {
+            return;
+        }
+        foreach ($names as $name) {
+            if (!preg_match('~\.[0-9a-f]{32}\.php(?:\.[0-9a-f]+\.tmp)?$~D', $name)) {
+                continue;
+            }
+            $path = $dir . '/' . $name;
+            // is_file() follows links; unlink() removes the link, never its target
+            if (is_link($path) || is_file($path)) {
+                @unlink($path);
+            }
+        }
     }
 
     /**

@@ -24,6 +24,19 @@ Security
   modifier returning an object compiled and ran, even with every `disable_*` option on.
   Calling the value a chain has reached, `{mk()()}`, is refused too, since on an object
   it runs `__invoke()`. Reading a property, `{mk()->prop}`, stays allowed.
+- `addProvider()` now checks its `$compile_path` the same way `setCompileDir()` checks the
+  main compile directory: one that is not writable, or is world-writable without
+  `allowSharedCompileDir()`, throws `LogicException`. Before, a provider could be pointed
+  at `/tmp` and have its templates compiled to, and `include`d from, a directory any local
+  user can write to.
+- The temporary file an artifact is written to before the final `rename()` is named with
+  `bin2hex(random_bytes(8))` instead of `mt_rand(0, 100000)`, which was guessable and
+  could collide between concurrent compiles.
+- `clearAllCompiles()` removes only pbFenom's own artifacts from the top level of each
+  compile directory: files ending in `.<32 hex>.php` and the `.tmp` files an interrupted
+  compile leaves beside them. It used to delete everything in the directory recursively,
+  other applications' files and subdirectories included. `Provider::clean()` and
+  `Provider::rm()` are unchanged.
 - `pbFenom::CACHE_FORMAT` is now `3`; artifacts compiled by 1.1.x are recompiled.
 
 ## pbFenom 1.1.0
