@@ -108,6 +108,18 @@ Fixed
   and buffers the caller opened are left alone. A failing `pipe()` closes its buffer
   with `ob_end_clean()`: the callback still receives the buffered text, but its return
   value no longer reaches the enclosing output.
+- The bitwise `&` operator compiles again: `{$a & 1}`, `{if $a & 2}` and `{$a & $b}` failed
+  with `Unexpected token '&'`, because since PHP 8.1 `token_get_all()` returns `&` as
+  `T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG` / `T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG`
+  instead of the string `&`. The tokenizer turns both back into `&`.
+- Every PHP reserved word works as an array key and as a tag parameter name:
+  `{$i.static}`, `{$i.fn}`, `{$i.readonly}`, `{$i.callable}`, `{$i.finally}` and
+  `{fx static=1}` failed with `Unexpected token`, since their tokens were missing from the
+  tokenizer's list of names. `enum` and, on PHP 8.4, `__PROPERTY__` are on the list now
+  as well.
+  `{fx __halt_compiler=1 b=2}` failed with `Invalid value for parameter 'b'`, because
+  `token_get_all()` stops lexing three tokens after `__halt_compiler`; the rest of the tag
+  is now lexed as well.
 
 ## pbFenom 1.1.0
 

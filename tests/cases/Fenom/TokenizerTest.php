@@ -136,4 +136,110 @@ class TokenizerTest extends TestCase
         $this->assertTrue($tokens->next()->is(T_LNUMBER));
     }
 
+    /**
+     * Since PHP 8.1 token_get_all() returns `&` as T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG
+     * or T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG instead of the string '&'.
+     */
+    public function testAmpersandIsPlainToken()
+    {
+        foreach (['$a & 1', '$a & $b', '$a &$b', '$a&1'] as $code) {
+            $tokens = new Tokenizer($code);
+            $this->assertSame('&', $tokens->next()->key(), $code);
+            $this->assertSame('&', $tokens->current(), $code);
+            $this->assertTrue($tokens->is(Tokenizer::MACRO_BINARY), $code);
+            $this->assertTrue($tokens->is(Tokenizer::MACRO_MATH), $code);
+        }
+        $tokens = new Tokenizer('$a && $b');
+        $this->assertSame(T_BOOLEAN_AND, $tokens->next()->key());
+    }
+
+    /**
+     * token_get_all() returns everything after the third token past __halt_compiler as T_INLINE_HTML.
+     */
+    public function testHaltCompilerDoesNotStopTokens()
+    {
+        $tokens = new Tokenizer("__halt_compiler = 1 b = 2\n c");
+        $this->assertSame(T_HALT_COMPILER, $tokens->key());
+        $this->assertSame('=', $tokens->next()->key());
+        $this->assertSame('1', $tokens->next()->current());
+        $this->assertSame('b', $tokens->next()->getAndNext());
+        $this->assertSame('=', $tokens->getAndNext());
+        $this->assertSame('2', $tokens->current());
+        $this->assertSame("\n ", $tokens->currToken()[Tokenizer::WHITESPACE]);
+        $this->assertSame(T_STRING, $tokens->next()->key());
+        $this->assertSame('c', $tokens->current());
+        $this->assertSame(2, $tokens->getLine());
+        $this->assertFalse($tokens->next()->valid());
+    }
+
+    public static function providerBitwiseAnd()
+    {
+        return array(
+            array('{$a & 1}', '1'),
+            array('{$a & 2}', '2'),
+            array('{$a & 4}', '0'),
+            array('{$a & $b}', '2'),
+            array('{$a &$b}', '2'),
+            array('{$a&$b}', '2'),
+            array('{if $a & 2}yes{else}no{/if}', 'yes'),
+            array('{if $a & 4}yes{else}no{/if}', 'no'),
+            array('{set $c = $a & $b}{$c}', '2'),
+            array('{($a & $b) + 1}', '3'),
+            array('{$a && $b}', '1'),
+        );
+    }
+
+    /**
+     * @dataProvider providerBitwiseAnd
+     */
+    public function testBitwiseAnd($code, $result)
+    {
+        $this->exec($code, array('a' => 3, 'b' => 6), $result);
+    }
+
+    /**
+     * Reserved words of PHP 8.2-8.4: keywords, compile-time constants and other reserved words.
+     * @see https://www.php.net/manual/en/reserved.php
+     */
+    public static function providerReservedWords()
+    {
+        $words = array(
+            '__halt_compiler', 'abstract', 'and', 'array', 'as', 'break', 'callable', 'case', 'catch',
+            'class', 'clone', 'const', 'continue', 'declare', 'default', 'die', 'do', 'echo', 'else',
+            'elseif', 'empty', 'enddeclare', 'endfor', 'endforeach', 'endif', 'endswitch', 'endwhile',
+            'eval', 'exit', 'extends', 'final', 'finally', 'fn', 'for', 'foreach', 'function', 'global',
+            'goto', 'if', 'implements', 'include', 'include_once', 'instanceof', 'insteadof',
+            'interface', 'isset', 'list', 'match', 'namespace', 'new', 'or', 'print', 'private',
+            'protected', 'public', 'readonly', 'require', 'require_once', 'return', 'static', 'switch',
+            'throw', 'trait', 'try', 'unset', 'use', 'var', 'while', 'xor', 'yield', 'from',
+            '__CLASS__', '__DIR__', '__FILE__', '__FUNCTION__', '__LINE__', '__METHOD__',
+            '__PROPERTY__', '__NAMESPACE__', '__TRAIT__',
+            'enum', 'int', 'float', 'bool', 'string', 'true', 'false', 'null', 'void', 'iterable',
+            'object', 'mixed', 'never', 'resource', 'numeric', 'parent', 'self',
+        );
+        $data = array();
+        foreach ($words as $word) {
+            $data[$word] = array($word);
+        }
+        return $data;
+    }
+
+    /**
+     * @dataProvider providerReservedWords
+     */
+    public function testReservedWordAsKey($word)
+    {
+        $this->fenom->addFunction('fx', function (array $params) {
+            $out = array();
+            foreach ($params as $key => $value) {
+                $out[] = $key . ':' . $value;
+            }
+            return implode(',', $out);
+        });
+        $this->assertSame('value', $this->fenom->compileCode('{$i.' . $word . '}')->fetch(array('i' => array($word => 'value'))));
+        $this->assertSame('value', $this->fenom->compileCode('{$i.' . strtoupper($word) . '}')->fetch(array('i' => array(strtoupper($word) => 'value'))));
+        $this->assertSame($word . ':1', $this->fenom->compileCode('{fx ' . $word . '=1}')->fetch(array()));
+        $this->assertSame($word . ':1,b:2', $this->fenom->compileCode('{fx ' . $word . '=1 b=2}')->fetch(array()));
+    }
+
 }

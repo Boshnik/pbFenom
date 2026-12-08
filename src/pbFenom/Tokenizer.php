@@ -99,7 +99,9 @@ class Tokenizer
             \T_REQUIRE_ONCE  => 1, \T_RETURN        => 1,                        \T_STRING        => 1,
             \T_SWITCH        => 1, \T_THROW         => 1, \T_TRAIT         => 1, \T_TRAIT_C => 1,
             \T_TRY           => 1, \T_UNSET         => 1, \T_USE           => 1, \T_VAR           => 1,
-            \T_WHILE         => 1, \T_YIELD         => 1, \T_YIELD_FROM    => 1
+            \T_WHILE         => 1, \T_YIELD         => 1, \T_YIELD_FROM    => 1,
+            \T_CALLABLE      => 1, \T_ENUM          => 1, \T_FINALLY       => 1, \T_FN            => 1,
+            \T_READONLY      => 1, \T_STATIC        => 1,
         ],
         self::MACRO_INCDEC  => [
             \T_INC => 1, \T_DEC => 1
@@ -183,11 +185,14 @@ class Tokenizer
         $this->_next = null;
         $this->_prev = null;
         $tokens  = [-1 => [\T_WHITESPACE, '', '', 1]];
-        $_tokens = token_get_all("<?php " . $query);
+        $_tokens = self::lex($query);
         $line    = 1;
-        array_shift($_tokens);
         $i = 0;
         foreach ($_tokens as $token) {
+            if (is_array($token) && ($token[0] === \T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG || $token[0] === \T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG)) {
+                // since PHP 8.1 '&' comes as one of two T_AMPERSAND_* tokens instead of the string '&'
+                $token = '&';
+            }
             if (is_string($token)) {
                 if ($token === '"' || $token === "'" || $token === "`") {
                     $this->quotes++;
@@ -263,6 +268,36 @@ class Tokenizer
         $this->tokens   = $tokens;
         $this->_max     = count($this->tokens) - 1;
         $this->_last_no = $this->tokens[$this->_max][3];
+    }
+
+    /**
+     * token_get_all() of the query, without the open tag. token_get_all() lexes only three more
+     * tokens after `__halt_compiler` and returns the rest as T_INLINE_HTML, which is lexed again.
+     *
+     * @param string $query
+     * @param int $line line number of the query's first line
+     * @return array
+     */
+    private static function lex(string $query, int $line = 1): array
+    {
+        $tokens = token_get_all("<?php " . $query);
+        array_shift($tokens);
+        $halted = false;
+        $result = [];
+        foreach ($tokens as $token) {
+            if (is_array($token)) {
+                if ($halted && $token[0] === \T_INLINE_HTML) {
+                    array_push($result, ...self::lex($token[1], $token[2] + $line - 1));
+                    continue;
+                }
+                if ($token[0] === \T_HALT_COMPILER) {
+                    $halted = true;
+                }
+                $token[2] += $line - 1;
+            }
+            $result[] = $token;
+        }
+        return $result;
     }
 
     /**
@@ -719,4 +754,9 @@ class Tokenizer
         $this->cleanTokenCache();
         return $this;
     }
+}
+
+// __PROPERTY__ is a token of its own since PHP 8.4
+if (\defined('T_PROPERTY_C')) {
+    Tokenizer::$macros[Tokenizer::MACRO_STRING][\constant('T_PROPERTY_C')] = 1;
 }
