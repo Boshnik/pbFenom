@@ -14,6 +14,8 @@ class RangeIterator implements Iterator, Countable
     public int $min;
     public int $max;
     public int $step;
+    /** set when the last step left the integer range: the iteration is over */
+    private bool $overflow = false;
 
     public function __construct(int $min, int $max, int $step = 1)
     {
@@ -56,7 +58,14 @@ class RangeIterator implements Iterator, Countable
      */
     public function next(): void
     {
-        $this->current += $this->step;
+        $next = $this->current + $this->step;
+        if (is_int($next)) {
+            $this->current = $next;
+        } else {
+            // stepping past PHP_INT_MAX/PHP_INT_MIN gives a float, which the int-typed
+            // $current refuses with a TypeError. Every int is behind us: stop here.
+            $this->overflow = true;
+        }
         $this->index++;
     }
 
@@ -75,7 +84,7 @@ class RangeIterator implements Iterator, Countable
      */
     public function valid(): bool
     {
-        return $this->current >= $this->min && $this->current <= $this->max;
+        return !$this->overflow && $this->current >= $this->min && $this->current <= $this->max;
     }
 
     /**
@@ -89,6 +98,7 @@ class RangeIterator implements Iterator, Countable
             $this->current = max($this->min, $this->max);
         }
         $this->index = 0;
+        $this->overflow = false;
     }
 
     /**
@@ -106,10 +116,24 @@ class RangeIterator implements Iterator, Countable
     }
 
     /**
+     * The elements a foreach over this range yields, as `[1, 2, 3]`
+     *
      * @return string
      */
-    public function __toString()
+    public function __toString(): string
     {
-        return "[".implode(", ", range($this->min, $this->max, $this->step))."]";
+        // range() disagreed with the iteration: it throws ValueError for a negative
+        // step on an ascending range or a step wider than the range, and counts 5..1
+        // downwards although valid() makes it empty. Iterate a copy instead, so an
+        // iteration in progress keeps its position.
+        $range = clone $this;
+        if ($range->step === 0) {
+            $range->step = 1; // setStep() never leaves 0, but $step is public
+        }
+        $items = [];
+        foreach ($range as $value) {
+            $items[] = $value;
+        }
+        return "[" . implode(", ", $items) . "]";
     }
 }

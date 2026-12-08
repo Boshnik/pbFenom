@@ -1021,11 +1021,18 @@ class Compiler
      * Runtime cycle callback
      * @param array $vals
      * @param int $index
-     * @return mixed
+     * @return mixed null (empty output) for an empty list
      */
     public static function cycle(array $vals, int $index): mixed
     {
-        return $vals[$index % count($vals)];
+        if (!$vals) {
+            return null; // `% count([])` is a DivisionByZeroError
+        }
+        $count = count($vals);
+        // PHP's % keeps the sign of the dividend: -1 % 3 is -1, an undefined key.
+        // Wrap it so a negative index counts back from the end (-1 is the last value).
+        $i = $index % $count;
+        return $vals[$i < 0 ? $i + $count : $i];
     }
 
     /**

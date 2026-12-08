@@ -16,3 +16,11 @@ $fruits1 is array ["banana", "apple", "pear"]
 {var $fruits2 = "banana,apple,pear"|split:',apple,'}
 $fruits2 is array ["banana", "pear"]
 ```
+
+An empty `$delimiter` has nothing to split on: the modifier returns `[$string]`, the whole
+string as the only element (PHP's `explode()` would throw `ValueError`).
+
+```smarty
+{var $parts = "banana,apple"|split:""}
+$parts is array ["banana,apple"]
+```

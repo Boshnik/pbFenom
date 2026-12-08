@@ -60,6 +60,12 @@ the normal case: editing chunks is not an administrator-only right.
 | `{"Привет"\|upper}` | `Привет` — ASCII only | `ПРИВЕТ` (`ext-mbstring` required) |
 | `{foreach range(1,10,3) as $i last=$l}` | marks `7` and `10` as last | marks `10` |
 | `ereplace` / `esplit` with an invalid pattern | TypeError | the value, with PHP's warning |
+| `{range(1..10, -3)}`, `{range(1..10, 100)}` printed | ValueError from `range()` | `[10, 7, 4, 1]`, `[1]` |
+| `{5..1}` printed | `[5, 4, 3, 2, 1]`, though `{foreach 5..1}` is empty | `[]`, what the loop yields |
+| `{foreach $max\|range:$max}` at `PHP_INT_MAX` | TypeError on the step past the last int | yields `PHP_INT_MAX` |
+| `{$s\|split:""}` | ValueError from `explode()` | `[$s]` |
+| `{cycle []}` | DivisionByZeroError | empty output |
+| `{cycle ["a", "b", "c"] index=-1}` | "Undefined array key -1" warning, empty output | `c` |
 | `{"` followed by 20 000 `}` | 0.55 s to fail, quadratic in the number of `}` | fails after 1000 tries, in milliseconds |
 
 ## Added
