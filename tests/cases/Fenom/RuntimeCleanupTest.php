@@ -53,8 +53,10 @@ class RuntimeCleanupTest extends TestCase
      */
     public function testRecompiledArtifactIsNotServedStaleFromOpcache()
     {
+        // JIT is off: with xdebug or another extension that overrides zend_execute_ex()
+        // (CI collects coverage) PHP prints "JIT is incompatible ..." into the output
         $flags = ' -d opcache.enable_cli=1 -d opcache.file_update_protection=0'
-            . ' -d opcache.validate_timestamps=0';
+            . ' -d opcache.validate_timestamps=0 -d opcache.jit=disable -d opcache.jit_buffer_size=0';
         if (!extension_loaded('Zend OPcache')) {
             $flags .= ' -d zend_extension=opcache';
         }
