@@ -272,8 +272,9 @@ code does, and the other flags do not look inside it.
   "macro bomb"), not what it does at render time. Use PHP limits or a separate process.
 * **Output escaping.** The sandbox does not turn on `auto_escape`, and a template can always
   print raw output: `{raw …}`, the `:raw` tag option, `{autoescape false}` and
-  `{escape false}` are not restricted. Auto-escaping protects values passed to a template,
-  not against its author. Even with it on, a URL needs `|escape:'href'`, see
+  `{escape false}` are not restricted, nor are modifiers and functions the host marked safe
+  (`addSafeModifiers()`, `addSafeFunctions()`, see [extend](./ext/extend.md)). Auto-escaping
+  protects values passed to a template, not against its author. Even with it on, a URL needs `|escape:'href'`, see
   [escape](./mods/escape.md).
 
 ### About eval()

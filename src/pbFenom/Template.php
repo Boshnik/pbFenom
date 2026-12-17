@@ -175,8 +175,9 @@ class Template extends Render
     private const SAFE_ESCAPE_STRATEGY = '~^([\'"])(?:html|attr|href|url|query)\1$~iD';
 
     /**
-     * @var string|null the code of the last |modifier call compiled to the built-in
-     *      Modifier::escape with a strategy from SAFE_ESCAPE_STRATEGY, see
+     * @var string|null the code of the last |modifier call whose result needs no
+     *      auto_escape: the built-in Modifier::escape with a strategy from
+     *      SAFE_ESCAPE_STRATEGY, or a modifier from pbFenom::addSafeModifiers(), see
      *      parseOneModifier() and outExpr()
      */
     private ?string $_escape_call = null;
@@ -1190,6 +1191,10 @@ class Template extends Render
                         $call = $func . $this->parseArgs($tokens->next());
                     }
                     $code = $unary . $this->parseChain($tokens, $call);
+                    // {chunk('card')} is {'card'|chunk}: a safe modifier called as a function
+                    if ($code === $call && $this->_fenom->isSafeModifier($modifier)) {
+                        $this->_escape_call = $code;
+                    }
                 } elseif ($tokens->isNext("\\", T_DOUBLE_COLON)) {
                     $method = $this->parseStatic($tokens);
                     $args   = $this->parseArgs($tokens);
@@ -1906,6 +1911,7 @@ class Template extends Render
     private function parseOneModifier(Tokenizer $tokens, string $value): string
     {
         $escape = false;
+        $safe   = false;
         if ($tokens->isNext('\\')) {
             $tokens->next();
             $mods     = $this->parseStatic($tokens);
@@ -1922,6 +1928,7 @@ class Template extends Render
                 // the built-in function, under whatever name: an addModifier('escape', …) of
                 // something else returns whatever it likes and stays under auto_escape
                 $escape = is_string($mods) && strcasecmp(ltrim($mods, '\\'), 'pbFenom\Modifier::escape') === 0;
+                $safe = $this->_fenom->isSafeModifier($modifier);
                 $tokens->next();
             }
         }
@@ -1950,7 +1957,8 @@ class Template extends Render
         // (percent-encoding leaves no quote, space, <, > or &). Not js: the quotes of its
         // literal are a bare `"`, so onclick="f({$x|escape:'js'})" needs the HTML escape of
         // auto_escape. Not a strategy in a variable, an expression or a string with {$…}.
-        if ($escape && (!$args || preg_match(self::SAFE_ESCAPE_STRATEGY, $args[0]))) {
+        // a modifier the host marked as returning markup, see pbFenom::addSafeModifiers()
+        if ($safe || ($escape && (!$args || preg_match(self::SAFE_ESCAPE_STRATEGY, $args[0])))) {
             $this->_escape_call = $value;
         }
         return $value;

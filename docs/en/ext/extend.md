@@ -176,6 +176,36 @@ $fenom->addModifier('my_modifier', function ($variable, $param1, $param2) {
 });
 ```
 
+## Output that is already markup
+
+Under `auto_escape` the result of a modifier or a function that builds HTML is escaped like
+any other value. Mark such a modifier or function as safe, and a tag that ends in it prints
+the result as is:
+
+```php
+$fenom->addModifier('card', fn($item) => '<b>' . htmlspecialchars($item['title']) . '</b>');
+$fenom->addSafeModifiers(['card']);
+$fenom->addFunction('csrf', fn() => '<input type="hidden" name="_token" value="…">');
+$fenom->addSafeFunctions(['csrf']);
+```
+
+```smarty
+{$item|card}            {* printed as is *}
+{card($item)}           {* the same, called as a function *}
+{$item|card|upper}      {* escaped: the last operation is upper *}
+{$item|card ~ '!'}      {* escaped: the last operation is ~ *}
+{set $c = $item|card}{$c}  {* escaped: the value went through a variable; write {raw $c} *}
+{csrf}                  {* printed as is; {csrf:escape} escapes it *}
+```
+
+The rule is the one of a trailing `|escape`: decided at compile time from how the
+expression is built, the safe call has to be the whole expression, the string is never
+inspected. The body of a safe block function keeps the template's escaping and its result
+is printed as is, while an ordinary block function gets its body raw and has its result
+escaped. A safe modifier vouches for its whole result: one that wraps its argument in
+markup has to escape the argument itself. Both lists are part of the compile-cache
+signature, and without `auto_escape` they change nothing.
+
 # Extends test operator
 
 ```php

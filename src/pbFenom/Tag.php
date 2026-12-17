@@ -30,6 +30,10 @@ class Tag extends \ArrayObject
     public int $level = 0;
     public mixed $callback;
     public bool $escape;
+    /**
+     * @var bool a function from pbFenom::addSafeFunctions(): its output is printed as is
+     */
+    public bool $safe = false;
 
     private int $_offset = 0;
     private bool $_closed = true;
@@ -73,6 +77,11 @@ class Tag extends \ArrayObject
 
         if ($this->_type & self::FUNC) {
             $this->callback = $info["function"];
+            // its output is markup, see pbFenom::addSafeFunctions(); :escape still wins
+            if ($tpl->getStorage()->isSafeFunction($name)) {
+                $this->safe   = true;
+                $this->escape = false;
+            }
         }
     }
 

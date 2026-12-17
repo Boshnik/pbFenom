@@ -1009,7 +1009,11 @@ class Compiler
     public static function stdFuncOpen(Tokenizer $tokens, Tag $tag): string
     {
         $tag["params"] = self::toArray($tag->tpl->parseParams($tokens));
-        $tag->setOption(\pbFenom::AUTO_ESCAPE, false);
+        // a safe function prints its result as is, so its body keeps the template's
+        // escaping; an ordinary one gets the body raw and has its result escaped
+        if (!$tag->safe) {
+            $tag->setOption(\pbFenom::AUTO_ESCAPE, false);
+        }
         return 'ob_start();';
     }
 

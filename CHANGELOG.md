@@ -1,5 +1,19 @@
 Changelog
 =========
+## pbFenom 1.4.0 (2026-12-17)
+
+Added
+
+- `addSafeModifiers()` and `addSafeFunctions()`: modifiers and functions the host marks as
+  returning markup. Under `auto_escape` a tag whose last operation is a safe modifier
+  (`{$card|chunk}`, `{chunk($card)}`) prints the result as is, decided at compile time by the
+  rule of a trailing `|escape`; `{$card|chunk|upper}`, `{$card|chunk ~ $x}` and a value that
+  went through a variable stay escaped. A safe inline or block function prints its output
+  as is (`:escape` on the call still escapes it), and the body of a safe block function
+  keeps the template's escaping instead of being taken raw. Both lists are part of the
+  compile-cache signature; `isSafeModifier()` and `isSafeFunction()` read them. Without
+  `auto_escape` nothing changes.
+
 ## pbFenom 1.3.0 (2026-12-08)
 
 Items marked **Breaking** need a change in templates or host code; items marked **Output

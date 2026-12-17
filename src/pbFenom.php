@@ -23,7 +23,7 @@ use pbFenom\Template;
  */
 class pbFenom
 {
-    const VERSION = '1.3.0';
+    const VERSION = '1.4.0';
     const REV = 0;
     /* Actions */
     const INLINE_COMPILER = 1;
@@ -283,6 +283,18 @@ class pbFenom
         "in"          => 'pbFenom\Modifier::in',
         "range"       => 'pbFenom\Modifier::range',
     ];
+
+    /**
+     * @var array<string, true> modifiers whose result is markup the template prints as is
+     *      under auto_escape, see addSafeModifiers()
+     */
+    protected array $_safe_modifiers = [];
+
+    /**
+     * @var array<string, true> inline and block functions whose output is markup the
+     *      template prints as is under auto_escape, see addSafeFunctions()
+     */
+    protected array $_safe_functions = [];
 
     /**
      * @var array of allowed PHP functions
@@ -1015,6 +1027,73 @@ class pbFenom
     }
 
     /**
+     * Mark modifiers as returning markup: under auto_escape a tag whose last operation
+     * is one of them prints the result as is, {$card|chunk} like {raw $card|chunk}.
+     *
+     * The decision is taken at compile time from how the expression is built, the same
+     * rule as for a trailing |escape: the modifier call has to be the whole expression.
+     * {$a|chunk|upper}, {$a|chunk ~ $b}, {$a|chunk ?: $b} are escaped as usual. A name
+     * is matched however the modifier resolves (registered or an allowed PHP function),
+     * a static call written in the template (|\Class::method) never is. Without
+     * auto_escape the list changes nothing.
+     *
+     * A safe modifier vouches for its whole result. One that wraps its argument into
+     * markup must escape the argument itself, or user input passes through unescaped.
+     *
+     * @param string[] $modifiers modifier names; keys are ignored
+     * @return static
+     */
+    public function addSafeModifiers(array $modifiers): static
+    {
+        $this->_resetSignature();
+        foreach ($modifiers as $modifier) {
+            $this->_safe_modifiers[(string)$modifier] = true;
+        }
+        return $this;
+    }
+
+    /**
+     * @param string $modifier
+     * @return bool
+     */
+    public function isSafeModifier(string $modifier): bool
+    {
+        return isset($this->_safe_modifiers[$modifier]);
+    }
+
+    /**
+     * Mark inline and block functions as returning markup: under auto_escape their
+     * output is printed as is, as if every call carried :raw. {csrf}, {pbList ...}.
+     *
+     * The body of a safe block function stays under the template's escaping, unlike
+     * the body of an ordinary one: {auth}{$user.name}{/auth} escapes the name and prints
+     * the markup the function returns. An ordinary block function gets its body raw and
+     * has its result escaped instead, which escapes the template's own markup too.
+     * :escape on the call still escapes the output. Without auto_escape the list
+     * changes nothing.
+     *
+     * @param string[] $functions function names; keys are ignored
+     * @return static
+     */
+    public function addSafeFunctions(array $functions): static
+    {
+        $this->_resetSignature();
+        foreach ($functions as $function) {
+            $this->_safe_functions[(string)$function] = true;
+        }
+        return $this;
+    }
+
+    /**
+     * @param string $function
+     * @return bool
+     */
+    public function isSafeFunction(string $function): bool
+    {
+        return isset($this->_safe_functions[$function]);
+    }
+
+    /**
      * Tags autoloader
      * @param string $tag
      * @param pbFenom\Template $template
@@ -1597,6 +1676,9 @@ class pbFenom
             // otherwise run where it is not
             '_allowed_funcs'     => self::_sortedSet(array_map('strval', array_keys($this->_allowed_funcs))),
             'call_filters'       => self::_sortedSet($this->call_filters),
+            // decide at compile time whether auto_escape wraps the output
+            '_safe_modifiers'    => self::_sortedSet(array_map('strval', array_keys($this->_safe_modifiers))),
+            '_safe_functions'    => self::_sortedSet(array_map('strval', array_keys($this->_safe_functions))),
             // checked at compile time only, like _allowed_funcs
             '_allowed_accessors' => $this->getAllowedAccessors(),
             // source filters rewrite the code; each is an ordered list, kept in order

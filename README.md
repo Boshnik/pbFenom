@@ -4,7 +4,7 @@ pbFenom — hardened Fenom for PageBlocks
 A fork of [fenom/fenom](https://github.com/fenom-template/fenom) 3.1.0, isolated under
 its own namespace so it cannot be displaced by another component's copy.
 
-* **Version:** 1.3.0 ([changelog](CHANGELOG.md)).
+* **Version:** 1.4.0 ([changelog](CHANGELOG.md)).
 * **Template syntax:** Smarty-like, compatible with upstream Fenom; 1.2.0 adds `??`, `??=` and the binary `|`,
   1.3.0 the nullsafe `?->`.
 * **PHP:** 8.2+
@@ -131,6 +131,12 @@ counters survive a caught limit. Some of these change what a template prints —
 * `compileAll()` warms the compile cache on deploy, so production can run without
   `auto_reload` ([configuration](./docs/en/configuration.md)).
 
+### Added in 1.4.0
+
+* `addSafeModifiers()` / `addSafeFunctions()`: under `auto_escape` a modifier or function the
+  host marks as returning markup prints its result as is when it ends the tag
+  ([extend](./docs/en/ext/extend.md#output-that-is-already-markup)).
+
 ### Added in 1.3.0
 
 * The nullsafe operator `{$user?->profile?->name}`; a call through it obeys
@@ -176,7 +182,7 @@ without `func_get_args()` and token caching), 10 000 `|date_format` calls 16.5 -
 composer install && vendor/bin/phpunit
 ```
 
-3402 tests, 9592 assertions in the last full run (pbFenom 1.3.0, also under
+3429 tests, 9624 assertions in the last full run (pbFenom 1.4.0, also under
 `umask 0000`); PHPStan level 5 with an empty baseline:
 
 ```
