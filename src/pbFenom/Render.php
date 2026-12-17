@@ -279,7 +279,13 @@ class Render extends \ArrayObject
         ob_start();
         try {
             $this->display($values);
-            return ob_get_clean();
+            $html = ob_get_clean();
+
+            // Output of a template that escapes everything is markup by construction:
+            // remember it, so a template that prints it from a variable does not escape
+            // it again. Without auto_escape the output may hold raw input and stays a
+            // plain string.
+            return $this->_options & \pbFenom::AUTO_ESCAPE ? Markup::mark($html) : $html;
         } catch (\Throwable $e) {
             self::closeBuffers($level);
             throw $e;

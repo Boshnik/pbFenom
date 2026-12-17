@@ -206,6 +206,35 @@ escaped. A safe modifier vouches for its whole result: one that wraps its argume
 markup has to escape the argument itself. Both lists are part of the compile-cache
 signature, and without `auto_escape` they change nothing.
 
+## Rendered templates in variables
+
+A template rendered under `auto_escape` produces markup, and host code often passes it to
+another template as a plain string. `Render::fetch()` (and so `pbFenom::fetch()` and
+`{$.fetch()}`) remembers its result in `pbFenom\Markup`, and under `auto_escape` a value
+equal to a remembered string is printed as it is:
+
+```php
+$block = $fenom->fetch('bids.tpl', $bids);            // remembered
+$fenom->display('page.tpl', ['bids_html' => $block]);  // {$bids_html} prints the block
+```
+
+Only the exact bytes count. A concatenation, `trim()`, `str_replace()` or a modifier make a
+new string, and it is escaped again. A host that joins rendered pieces marks the result:
+
+```php
+$html = '';
+foreach ($items as $item) {
+    $html .= $fenom->fetch('item.tpl', $item);
+}
+$html = \pbFenom\Markup::mark($html);   // only for marked pieces and literal markup
+```
+
+Output of a template rendered without `auto_escape` is never remembered: it may hold raw
+input. A remembered string is printed with the quotes of its text as entities
+(`Markup::textQuotes()`), so an equal string in an attribute value cannot close it; tags,
+comments, `<script>` and `<style>` are left as they are. The registry keeps 8 MiB of
+strings and drops the oldest first. Without `auto_escape` nothing changes.
+
 # Extends test operator
 
 ```php

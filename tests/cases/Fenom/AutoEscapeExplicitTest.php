@@ -49,6 +49,9 @@ class AutoEscapeExplicitTest extends TestCase
     private function render(string $code, int $options = \pbFenom::AUTO_ESCAPE, array $vars = []): string
     {
         $this->fenom->setOptions($options);
+        // Each render on its own: what one marks would let an equal value of the next
+        // one through (Markup), and these cases are about the compiled escaping.
+        \pbFenom\Markup::forget();
         return $this->fenom->compileCode($code)->fetch($vars + self::vars());
     }
 
@@ -208,7 +211,7 @@ class AutoEscapeExplicitTest extends TestCase
                 $this->render("<b title=$q{\$p|escape:'$strategy'}$q>", \pbFenom::AUTO_ESCAPE, ['p' => $payload])
             );
         }
-        $this->assertStringNotContainsString('htmlspecialchars', $this->body("{\$p|escape:\"$strategy\"}"));
+        $this->assertStringNotContainsString('Markup::escape', $this->body("{\$p|escape:\"$strategy\"}"));
     }
 
     /**
@@ -219,12 +222,12 @@ class AutoEscapeExplicitTest extends TestCase
     {
         $once = $this->body('{$a|escape}');
         $this->assertStringContainsString('pbFenom\Modifier::escape(', $once);
-        $this->assertStringNotContainsString('htmlspecialchars', $once);
-        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape|upper}'));
-        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape ~ $b}'));
-        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a}'));
-        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape:"js"}'));
-        $this->assertStringContainsString('htmlspecialchars', $this->body('{$a|escape:$type}'));
+        $this->assertStringNotContainsString('Markup::escape', $once);
+        $this->assertStringContainsString('Markup::escape', $this->body('{$a|escape|upper}'));
+        $this->assertStringContainsString('Markup::escape', $this->body('{$a|escape ~ $b}'));
+        $this->assertStringContainsString('Markup::escape', $this->body('{$a}'));
+        $this->assertStringContainsString('Markup::escape', $this->body('{$a|escape:"js"}'));
+        $this->assertStringContainsString('Markup::escape', $this->body('{$a|escape:$type}'));
     }
 
     /**
@@ -280,13 +283,14 @@ class AutoEscapeExplicitTest extends TestCase
             '[' . self::A_TWICE . '|' . self::A_TWICE . ']',
             $this->render('{include "f6_inc.tpl" v=$a|escape}')
         );
-        // {$.fetch()} returns HTML: printing it auto-escapes it, as before; {raw} keeps it
+        // {$.fetch()} returns HTML rendered under auto_escape: printing it keeps it as
+        // it is (Markup), so does {raw}
         $this->assertSame(
             '[' . self::A_ONCE . '|' . self::A_ONCE . ']',
             $this->render('{raw $.fetch("f6_inc.tpl", ["v" => $a])}')
         );
         $this->assertSame(
-            htmlspecialchars('[' . self::A_ONCE . '|' . self::A_ONCE . ']', Modifier::HTML_ESCAPE_FLAGS),
+            '[' . self::A_ONCE . '|' . self::A_ONCE . ']',
             $this->render('{$.fetch("f6_inc.tpl", ["v" => $a])}')
         );
         $this->assertSame(

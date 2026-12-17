@@ -198,10 +198,10 @@ class CompileCodeOptionsTest extends TestCase
         $fenom = $this->fenom();
         $vars  = array('v' => '<b>', 'name' => 'inc.tpl');
 
-        // the nested template escapes its own output; what {$.fetch()} returns is then
-        // printed by the inline template, which escapes it once more
+        // the nested template escapes its own output; what {$.fetch()} returns is markup
+        // rendered under auto_escape, and the inline template prints it as it is
         $this->assertSame(
-            '[&amp;lt;b&amp;gt;][&amp;lt;i&amp;gt;]',
+            '[&lt;b&gt;][&lt;i&gt;]',
             $fenom->compileCode($code, 'inline.tpl', pbFenom::AUTO_ESCAPE)->fetch($vars)
         );
         $this->assertSame('[<b>][<i>]', $fenom->compileCode($code, 'inline.tpl')->fetch($vars));

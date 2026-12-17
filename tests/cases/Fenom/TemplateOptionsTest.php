@@ -241,10 +241,10 @@ class TemplateOptionsTest extends TestCase
         $fenom = $this->fenom();
         $vars  = array('v' => '<b>', 'name' => 'child.tpl');
 
-        // the child escapes its own output; what {$.fetch()} returns is then printed
-        // by the parent, which escapes it once more
+        // the child escapes its own output; what {$.fetch()} returns is markup
+        // rendered under auto_escape, and the parent prints it as it is
         $this->assertSame(
-            '[&amp;lt;b&amp;gt;][&amp;lt;i&amp;gt;]',
+            '[&lt;b&gt;][&lt;i&gt;]',
             $fenom->getTemplate('a.tpl', pbFenom::AUTO_ESCAPE)->fetch($vars)
         );
         $this->assertSame('[<b>][<i>]', $fenom->fetch('a.tpl', $vars));

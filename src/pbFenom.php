@@ -23,7 +23,7 @@ use pbFenom\Template;
  */
 class pbFenom
 {
-    const VERSION = '1.4.0';
+    const VERSION = '1.5.0';
     const REV = 0;
     /* Actions */
     const INLINE_COMPILER = 1;
@@ -80,7 +80,7 @@ class pbFenom
      * Bumped whenever the shape of a compiled template changes, so that stale
      * artifacts from an older pbFenom are not loaded. Part of getSignature().
      */
-    const CACHE_FORMAT = 4;
+    const CACHE_FORMAT = 5;
 
     /**
      * @var int maximum depth of {extends}/{include} nesting before compilation aborts.

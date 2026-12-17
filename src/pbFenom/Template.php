@@ -725,9 +725,11 @@ class Template extends Render
             $args = strcasecmp(pbFenom::$charset, (string)ini_get('default_charset')) === 0
                 ? ""
                 : ", " . var_export(pbFenom::$charset, true);
-            // The cast keeps null quiet (no "Passing null" deprecation) and turns an array
-            // into "Array" with the same warning as unescaped output, instead of a TypeError.
-            return "echo htmlspecialchars((string)($data), " . Modifier::HTML_ESCAPE_FLAGS . "$args);";
+            // Markup::escape() prints a string some template rendered under auto_escape as
+            // it is ({$bids_html} holding a fetch() result) and escapes everything else.
+            // Its cast keeps null quiet and turns an array into "Array" with the same
+            // warning as unescaped output, instead of a TypeError.
+            return "echo \\pbFenom\\Markup::escape($data, " . Modifier::HTML_ESCAPE_FLAGS . "$args);";
         } else {
             return "echo $data;";
         }

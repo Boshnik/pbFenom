@@ -59,6 +59,7 @@ class TestCase extends \PHPUnit\Framework\TestCase
 
     public function setUp(): void
     {
+        \pbFenom\Markup::forget();
         if (!file_exists($this->getCompilePath())) {
             mkdir($this->getCompilePath(), 0700, true);
         } else {
@@ -190,6 +191,7 @@ class TestCase extends \PHPUnit\Framework\TestCase
 
     public function assertRender($tpl, $result, array $vars = array(), $debug = false)
     {
+        \pbFenom\Markup::forget();
         try {
             $template = $this->fenom->compileCode($tpl);
         } catch (\Throwable $e) {

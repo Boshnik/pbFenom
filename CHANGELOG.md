@@ -1,5 +1,32 @@
 Changelog
 =========
+## pbFenom 1.5.0 (2026-12-17)
+
+Added
+
+- `pbFenom\Markup`: under `auto_escape` a string some template rendered under
+  `auto_escape` is printed as it is when a template prints it from a variable. Host code
+  passes rendered HTML around as a plain string (`$data['bids_html'] = $fenom->fetch(…)`,
+  `{$.fetch(…)}`), and a wrapper object would not survive `: string` return types and
+  `(string)` casts, so `Render::fetch()` remembers the string itself (`Markup::mark()`) and
+  the escaping `auto_escape` compiles to (`Markup::escape()`) skips a value equal to a
+  remembered one. Only the exact bytes count: a concatenation or any other new string is
+  escaped again unless the host marks it with `Markup::mark()`. Output of a template
+  rendered without `auto_escape` is never remembered. A remembered string is printed with
+  the quotes of its text as entities (`Markup::textQuotes()`), so an equal string in an
+  attribute value cannot close it. The registry keeps 8 MiB of strings, oldest dropped
+  first. Without `auto_escape` nothing changes.
+
+Output change
+
+- Under `auto_escape`, `{$.fetch(…)}` and a variable holding a `fetch()` result are no
+  longer escaped a second time.
+
+Changed
+
+- `CACHE_FORMAT` 5: the compiled escaping calls `Markup::escape()` instead of
+  `htmlspecialchars()`.
+
 ## pbFenom 1.4.0 (2026-12-17)
 
 Added
